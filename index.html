@@ -204,17 +204,6 @@ table.cmp th,table.cmp td{padding:6px 8px; border-bottom:1px solid var(--line); 
 table.cmp th{font-weight:500; color:var(--muted); width:26%}
 table.cmp tr.diff td{color:var(--accent); font-weight:700}
 
-/* 설정 카드 대화상자 */
-dialog{border:0; border-radius:var(--radius-l); padding:0; max-width:min(980px,94vw); width:100%; background:var(--surface); color:var(--ink)}
-dialog::backdrop{background:rgba(20,16,28,.55)}
-.dlg{padding:18px}
-.dlg canvas{width:100%; height:auto; border-radius:14px; display:block; background:var(--accent-soft)}
-.dlg-opts{display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:14px 0}
-.dlg-opts label{display:inline-flex; align-items:center; gap:6px; font-size:14px; cursor:pointer}
-.dlg-opts input[type=checkbox]{accent-color:var(--accent); width:16px; height:16px}
-.dlg-opts input[type=text]{padding:6px 10px; width:180px}
-.dlg-actions{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
-
 .empty{margin-top:34px; text-align:center; color:var(--muted); font-size:14px}
 .toast{
   position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom,0px)); z-index:50;
@@ -239,7 +228,7 @@ dialog::backdrop{background:rgba(20,16,28,.55)}
 <div class="wrap">
   <header>
     <h1>뮨타로그</h1>
-    <p>NAI로 뽑은 그림에서 프롬프트와 생성 설정을 뜯어요. 태그만 골라 복사하고, 두 장을 비교하고, 공유용 카드를 만들고, 올리기 전에 메타데이터를 지울 수 있어요.</p>
+    <p>NAI로 뽑은 그림에서 프롬프트와 생성 설정을 뜯어요. 태그만 골라 복사하고, 두 장을 비교하고, 올리기 전에 메타데이터를 지울 수 있어요.</p>
   </header>
 
   <label class="drop" id="drop" tabindex="0">
@@ -276,23 +265,6 @@ dialog::backdrop{background:rgba(20,16,28,.55)}
   <p class="empty" id="empty">아직 넣은 그림이 없어요.</p>
 </div>
 
-<dialog id="cardDlg">
-  <div class="dlg">
-    <canvas id="cardCanvas" width="1200" height="675"></canvas>
-    <div class="dlg-opts">
-      <label><input type="checkbox" id="optPrompt"> 프롬프트 넣기</label>
-      <label><input type="checkbox" id="optChars"> 캐릭터 프롬프트 넣기</label>
-      <label><input type="checkbox" id="optSeed" checked> 시드 넣기</label>
-      <label><input type="checkbox" id="optDark"> 어두운 카드</label>
-      <input type="text" id="optSign" placeholder="서명 (예: @아이디)" maxlength="40" aria-label="서명">
-    </div>
-    <div class="dlg-actions">
-      <button class="ghost" id="cardClose">닫기</button>
-      <button id="cardCopy">이미지 복사</button>
-      <button class="primary" id="cardSave">이미지 저장</button>
-    </div>
-  </div>
-</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -779,7 +751,7 @@ function renderEntry(item){
     </div>
     ${item.found ? `<div class="strip"><span class="line">${esc(summaryLine(i))}</span><button data-act="copy" data-key="settings">설정 복사</button></div>` : ''}
     <div class="entry-actions">
-      ${item.found ? `<button data-act="copy" data-key="full">전체 텍스트 복사</button><button data-act="copy" data-key="json">JSON 복사</button><button data-act="card">설정 카드 만들기</button>` : ''}
+      ${item.found ? `<button data-act="copy" data-key="full">전체 텍스트 복사</button><button data-act="copy" data-key="json">JSON 복사</button>` : ''}
       <button data-act="clean">메타 지워 저장</button>
       <span class="spacer"></span>
       <button class="ghost" data-act="remove">빼기</button>
@@ -973,131 +945,6 @@ function showPanel(html, kind = ''){
 }
 function closePanel(){ const p = $('#panel'); p.hidden = true; p.innerHTML = ''; p.dataset.kind = ''; }
 
-/* ================= 설정 카드 ================= */
-let cardItem = null;
-const FONT = '"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
-const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
-function roundRect(x, X, Y, W, H, r){
-  x.beginPath(); x.moveTo(X+r,Y); x.arcTo(X+W,Y,X+W,Y+H,r); x.arcTo(X+W,Y+H,X,Y+H,r); x.arcTo(X,Y+H,X,Y,r); x.arcTo(X,Y,X+W,Y,r); x.closePath();
-}
-function fitFont(x, text, weight, size, min, maxW){
-  let s = size; x.font = `${weight} ${s}px ${FONT}`;
-  while(x.measureText(text).width > maxW && s > min){ s--; x.font = `${weight} ${s}px ${FONT}`; }
-  if(x.measureText(text).width > maxW){
-    let t = text; while(t.length > 1 && x.measureText(t + '…').width > maxW) t = t.slice(0,-1);
-    return t + '…';
-  }
-  return text;
-}
-function wrapLines(x, text, maxW, maxLines){
-  const lines = [];
-  for(const para of text.split('\n')){
-    let line = '';
-    for(const word of para.split(/(?<=[ ,])/)){
-      if(x.measureText(line + word).width <= maxW){ line += word; continue; }
-      if(line) lines.push(line.trimEnd());
-      line = '';
-      let w = word;
-      while(x.measureText(w).width > maxW){
-        let k = w.length; while(k > 1 && x.measureText(w.slice(0,k)).width > maxW) k--;
-        lines.push(w.slice(0,k)); w = w.slice(k);
-      }
-      line = w;
-    }
-    lines.push(line.trimEnd());
-  }
-  if(lines.length > maxLines){
-    const cut = lines.slice(0, maxLines);
-    let last = cut[maxLines-1];
-    while(last.length && x.measureText(last + '…').width > maxW) last = last.slice(0,-1);
-    cut[maxLines-1] = last + '…';
-    return cut;
-  }
-  return lines;
-}
-async function drawCard(){
-  const item = cardItem; if(!item) return;
-  const i = item.info;
-  const opt = {prompt:$('#optPrompt').checked, chars:$('#optChars').checked, seed:$('#optSeed').checked, dark:$('#optDark').checked, sign:$('#optSign').value.trim()};
-  try{ await document.fonts.load(`700 30px "Pretendard Variable"`); await document.fonts.load(`500 16px "Pretendard Variable"`); }catch(e){}
-  const c = $('#cardCanvas'), x = c.getContext('2d');
-  const W = 1200, H = 675; c.width = W; c.height = H;
-  const T = opt.dark
-    ? {bg1:'#1E1B25', bg2:'#2F2939', panel:'#2B2735', ink:'#EDE9F4', muted:'#A79FB8', accent:'#BBA8E6', soft:'#3A3349', strip:'#141219', stripInk:'#E6E0F2'}
-    : {bg1:'#EEEAF4', bg2:'#D3CBE0', panel:'#FBFAFD', ink:'#26222E', muted:'#6C657C', accent:'#5E4F80', soft:'#ECE7F4', strip:'#2E2939', stripInk:'#EDE8F6'};
-
-  const g = x.createLinearGradient(0,0,W,H); g.addColorStop(0,T.bg1); g.addColorStop(1,T.bg2);
-  x.fillStyle = g; x.fillRect(0,0,W,H);
-
-  // 그림
-  const box = {X:36, Y:36, W:540, H:548};
-  x.save(); roundRect(x, box.X, box.Y, box.W, box.H, 22); x.fillStyle = T.soft; x.fill(); x.clip();
-  if(item.thumb){
-    try{
-      const im = await loadImg(item.thumb);
-      const s = Math.min(box.W/im.width, box.H/im.height);
-      const dw = im.width*s, dh = im.height*s;
-      x.drawImage(im, box.X + (box.W-dw)/2, box.Y + (box.H-dh)/2, dw, dh);
-    }catch(e){}
-  }
-  x.restore();
-
-  // 오른쪽 정보
-  const cx = 616, cw = W - cx - 44;
-  let cy = 58;
-  x.fillStyle = T.panel; roundRect(x, cx-20, 36, cw+40, 548, 22); x.fill();
-  x.fillStyle = T.ink; x.textBaseline = 'top';
-  x.fillText(fitFont(x, shortModel(i.model) || i.tool || 'NovelAI', 800, 34, 20, cw), cx, cy);
-  cy += 56;
-
-  const pairs = [['해상도',i.size],['스텝',i.steps],['CFG',i.cfg],['리스케일', Number(i.rescale) ? i.rescale : ''],
-                 ['샘플러',i.sampler],['노이즈 스케줄',i.schedule],['시드', opt.seed ? i.seed : ''],['기타',i.extra]]
-                .filter(([,v]) => v !== '' && v !== undefined);
-  const colW = (cw - 20) / 2;
-  pairs.forEach(([k,v], n) => {
-    const px = cx + (n % 2) * (colW + 20), py = cy + Math.floor(n/2) * 58;
-    x.fillStyle = T.muted; x.font = `500 14px ${FONT}`; x.fillText(k, px, py);
-    x.fillStyle = T.ink; x.fillText(fitFont(x, String(v), 700, 22, 13, colW), px, py + 20);
-  });
-  cy += Math.ceil(pairs.length/2) * 58 + 10;
-
-  if(opt.prompt || opt.chars){
-    const parts = [];
-    if(opt.prompt && i.prompt) parts.push(i.prompt);
-    if(opt.chars) i.characters.forEach((ch,n) => ch.prompt && parts.push(`캐릭터 ${n+1}: ${ch.prompt}`));
-    if(parts.length){
-      x.strokeStyle = T.soft; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx+cw, cy); x.stroke();
-      cy += 16;
-      x.fillStyle = T.accent; x.font = `700 14px ${FONT}`;
-      x.fillText(opt.prompt ? '프롬프트' : '캐릭터 프롬프트', cx, cy); cy += 24;
-      x.fillStyle = T.ink; x.font = `500 15px ${FONT}`;
-      const maxLines = Math.max(1, Math.floor((560 - cy) / 22));
-      wrapLines(x, parts.join('\n'), cw, maxLines).forEach(l => { x.fillText(l, cx, cy); cy += 22; });
-    }
-  }
-
-  // 아래 필름 띠
-  const sy = 606, sh = H - sy;
-  x.fillStyle = T.strip; x.fillRect(0, sy, W, sh);
-  x.fillStyle = opt.dark ? T.bg2 : T.bg2;
-  for(let hx = 10; hx < W; hx += 24){
-    roundRect(x, hx, sy + 6, 11, 7, 2); x.fill();
-    roundRect(x, hx, H - 13, 11, 7, 2); x.fill();
-  }
-  x.fillStyle = T.stripInk; x.textBaseline = 'middle';
-  x.font = `800 18px ${FONT}`; x.fillText('뮨타로그', 36, sy + sh/2);
-  if(opt.sign){
-    x.font = `600 16px ${FONT}`; x.textAlign = 'right'; x.fillText(opt.sign, W - 36, sy + sh/2); x.textAlign = 'left';
-  }
-  x.textBaseline = 'alphabetic';
-}
-function openCard(item){
-  cardItem = item;
-  $('#cardDlg').showModal();
-  drawCard();
-}
-const cardBlob = () => new Promise(res => $('#cardCanvas').toBlob(res, 'image/png'));
-
 /* ================= 이벤트 ================= */
 $('#file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
 const drop = $('#drop');
@@ -1159,14 +1006,13 @@ $('#list').addEventListener('change', e => {
 $('#list').addEventListener('click', e => {
   const btn = e.target.closest('button[data-act]'); if(!btn) return;
   const act = btn.dataset.act;
-  if(!['copy','remove','card','clean'].includes(act)) return;
+  if(!['copy','remove','clean'].includes(act)) return;
   const entry = btn.closest('.entry'); const id = +entry.dataset.id;
   const idx = items.findIndex(x => x.id === id); const item = items[idx]; const i = item.info;
   if(act === 'remove'){
     if(item.thumb) URL.revokeObjectURL(item.thumb);
     items.splice(idx,1); entry.remove(); refresh(); return;
   }
-  if(act === 'card'){ openCard(item); return; }
   if(act === 'clean'){ cleanAndSave([item]); return; }
   const key = btn.dataset.key;
   let text, msg;
@@ -1223,21 +1069,6 @@ $('#clearAll').addEventListener('click', () => {
   if(!confirm('넣은 그림을 모두 지울까요?')) return;
   items.forEach(x => x.thumb && URL.revokeObjectURL(x.thumb));
   items.length = 0; $('#list').innerHTML = ''; refresh();
-});
-
-['optPrompt','optChars','optSeed','optDark'].forEach(id => $('#'+id).addEventListener('change', drawCard));
-$('#optSign').addEventListener('input', drawCard);
-$('#cardClose').addEventListener('click', () => $('#cardDlg').close());
-$('#cardDlg').addEventListener('click', e => { if(e.target === $('#cardDlg')) $('#cardDlg').close(); });
-$('#cardSave').addEventListener('click', async () => {
-  downloadBlob(`${baseName(cardItem.fileName)}_card.png`, await cardBlob());
-  toast('설정 카드를 저장했어요');
-});
-$('#cardCopy').addEventListener('click', async () => {
-  try{
-    await navigator.clipboard.write([new ClipboardItem({'image/png': cardBlob()})]);
-    toast('설정 카드를 복사했어요');
-  }catch(e){ toast('이 브라우저에서는 이미지 복사가 안 돼요. 저장을 눌러주세요'); }
 });
 
 if(typeof DecompressionStream === 'undefined'){
