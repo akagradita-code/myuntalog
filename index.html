@@ -82,6 +82,7 @@ button.mini{padding:3px 10px; font-size:12.5px}
 .pick input{accent-color:var(--accent); width:17px; height:17px}
 .model{color:var(--muted); font-size:14px; margin:2px 0 14px}
 .none{color:var(--muted); font-size:14px}
+.note{font-size:13px; color:var(--neg); background:var(--neg-soft); border-radius:10px; padding:8px 12px; margin:-6px 0 12px}
 
 .block{margin-bottom:12px}
 .block-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap}
@@ -116,6 +117,45 @@ button.mini{padding:3px 10px; font-size:12.5px}
 .chip .cnt{font-size:11px; color:var(--muted)}
 .chip.on,.block.neg .chip.on{background:var(--accent); color:var(--surface)}
 .chip.on .w,.chip.on .cnt{color:var(--surface)}
+
+/* 일반 화면: 조용한 태그. 선택했을 때만 강조 */
+.block-head b .n{font-weight:500; color:var(--muted)}
+.block-head b .n::before{content:'·'; margin:0 6px}
+button.quiet-btn{border-color:transparent; background:transparent; color:var(--muted); padding:2px 8px}
+button.quiet-btn:hover{color:var(--accent); border-color:var(--line)}
+.tagwrap{position:relative; overflow:hidden; padding:1px 0}
+.chipset.quiet{
+  gap:3px 0; max-height:none; overflow:visible; padding:0;
+  margin-left:-15px;              /* 줄 맨 앞 구분점을 잘라내기 위한 여백 */
+}
+.chipset.quiet .chip,
+.block.neg .chipset.quiet .chip{
+  position:relative; margin-left:15px;
+  background:transparent; border:0; border-radius:6px;
+  padding:0 5px; font-size:13px; line-height:22px; color:var(--ink);
+}
+.chipset.quiet .chip + .chip::before{
+  content:'·'; position:absolute; left:-11px; top:0;
+  color:var(--muted); opacity:.45; pointer-events:none;
+}
+.chipset.quiet .chip:hover{background:var(--accent-soft)}
+.block.neg .chipset.quiet .chip:hover{background:var(--neg-soft)}
+.chipset.quiet .chip .w,.chipset.quiet .chip .cnt{font-size:10.5px; font-weight:500; color:var(--muted); margin-left:1px}
+.chipset.quiet .chip .w:not(.down){color:var(--accent)}
+.chipset.quiet .chip.on,.block.neg .chipset.quiet .chip.on{background:var(--accent); color:var(--surface)}
+.chipset.quiet .chip.on .w,.chipset.quiet .chip.on .cnt{color:var(--surface); opacity:.85}
+.chipset.quiet .chip:focus-visible{outline:2px solid var(--accent); outline-offset:-2px}
+.tagwrap.collapsed{max-height:calc(3 * 22px + 2 * 3px + 2px)}
+.tagwrap.collapsed::after{
+  content:''; position:absolute; left:0; right:0; bottom:0; height:22px; pointer-events:none;
+  background:linear-gradient(to bottom, transparent, var(--surface));
+}
+button.more{border:0; background:transparent; color:var(--accent); font-size:12.5px; font-weight:600; padding:4px 0; margin-top:2px}
+button.more:hover{text-decoration:underline}
+.selbar{display:flex; align-items:center; gap:8px; margin-top:8px; padding:6px 6px 6px 12px; border-radius:10px; background:var(--accent-soft); font-size:13px}
+.selbar[hidden]{display:none}
+.selbar .selcount{font-weight:600; color:var(--accent); margin-right:auto}
+.selbar button.primary{padding:4px 12px; font-size:12.5px}
 
 dl{display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px 16px; margin:14px 0 0}
 dt{font-size:12px; color:var(--muted)}
@@ -277,66 +317,231 @@ async function readPngText(buf){
   const u8 = new Uint8Array(buf), dv = new DataView(buf);
   if(u8.length < 8 || u8[0]!==0x89 || u8[1]!==0x50 || u8[2]!==0x4E || u8[3]!==0x47) return null;
   const out = {}; let p = 8;
-  while(p + 8 <= u8.length){
+  while(p + 12 <= u8.length){
     const len = dv.getUint32(p);
+    if(p + 12 + len > u8.length) break;                 // 잘린 파일: 남은 청크 무시
     const type = latin1(u8.subarray(p+4, p+8));
     const data = u8.subarray(p+8, p+8+len);
+    p += 12 + len;
     try{
       if(type === 'tEXt'){
         const z = data.indexOf(0);
+        if(z <= 0) continue;                             // 키워드 구분자가 없으면 건너뜀
         out[latin1(data.subarray(0,z))] = decodeText(data.subarray(z+1));
       }else if(type === 'zTXt'){
         const z = data.indexOf(0);
+        if(z <= 0 || z + 2 > data.length) continue;
         out[latin1(data.subarray(0,z))] = decodeText(await decompress(data.subarray(z+2),'deflate'));
       }else if(type === 'iTXt'){
+        // 키워드\0 압축플래그 압축방식 언어태그\0 번역키워드\0 본문
         const z = data.indexOf(0);
+        if(z <= 0 || z + 3 > data.length) continue;
         const key = latin1(data.subarray(0,z)), flag = data[z+1];
-        let q = data.indexOf(0, z+3) + 1;
-        q = data.indexOf(0, q) + 1;
-        let t = data.subarray(q);
+        const langEnd = data.indexOf(0, z+3);
+        if(langEnd < 0) continue;
+        const transEnd = data.indexOf(0, langEnd+1);
+        if(transEnd < 0) continue;
+        let t = data.subarray(transEnd+1);
         if(flag) t = await decompress(t,'deflate');
         out[key] = new TextDecoder().decode(t);
       }else if(type === 'IEND') break;
-    }catch(e){}
-    p += 12 + len;
+    }catch(e){ /* 깨진 청크는 건너뜀 */ }
   }
   return Object.keys(out).length ? out : null;
 }
 
-/* ================= 알파 채널 숨김 정보 ================= */
-async function loadPixels(file){
-  const bmp = await createImageBitmap(file, {premultiplyAlpha:'none', colorSpaceConversion:'none'});
-  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-  const ctx = c.getContext('2d', {willReadFrequently:true});
-  ctx.drawImage(bmp, 0, 0);
-  return {c, ctx, img: ctx.getImageData(0,0,c.width,c.height)};
-}
-async function readStealth(file){
-  let P; try{ P = await loadPixels(file); }catch(e){ return null; }
-  const w = P.c.width, h = P.c.height, px = P.img.data, total = w*h;
-  if(total < 400) return null;
+/* ================= 알파 채널 숨김 정보 =================
+   NAI는 알파 채널의 마지막 비트(LSB)에 정보를 숨김.
+   읽는 순서: 왼쪽 열부터 위→아래 (열 우선).
+   앞 15바이트 = "stealth_pngcomp" 또는 "stealth_pnginfo", 다음 32비트 = 본문 비트 수 */
+const STEALTH_HEAD_BITS = 15*8 + 32;
+const BIG_PIXELS = 40000000;     // 이보다 크면 대용량 안내
+const MAX_CANVAS = 16777216;     // 모바일 사파리 캔버스 한도 (4096×4096)
+
+// 순수 함수: 열 우선으로 잘라낸 픽셀(가로 cols, 세로 h)에서 숨김 정보를 해석
+function parseStealth(px, cols, h, totalPixels){
+  if(cols*h < STEALTH_HEAD_BITS) return {status:'none'};
   let i = 0;
-  const bit = () => { const x = Math.floor(i/h), y = i % h; i++; return px[(y*w + x)*4 + 3] & 1; };
+  const bit = () => { const x = Math.floor(i/h), y = i % h; i++; return px[(y*cols + x)*4 + 3] & 1; };
   const bytes = n => { const b = new Uint8Array(n); for(let k=0;k<n;k++){ let v=0; for(let j=0;j<8;j++) v = (v<<1)|bit(); b[k]=v; } return b; };
   const magic = latin1(bytes(15));
-  if(magic !== 'stealth_pngcomp' && magic !== 'stealth_pnginfo') return null;
+  if(magic !== 'stealth_pngcomp' && magic !== 'stealth_pnginfo') return {status:'none'};
   let len = 0; for(let j=0;j<32;j++) len = len*2 + bit();
-  if(len <= 0 || i + len > total) return null;
-  let data = bytes(Math.floor(len/8));
-  if(magic === 'stealth_pngcomp') data = await decompress(data,'gzip');
-  const text = new TextDecoder().decode(data);
-  try{ return JSON.parse(text); }catch(e){ return {parameters:text}; }
+  if(len <= 0 || STEALTH_HEAD_BITS + len > totalPixels) return {status:'none'};
+  const need = Math.ceil((STEALTH_HEAD_BITS + len) / h);
+  if(need > cols) return {status:'need', cols:need};
+  return {status:'ok', magic, data: bytes(Math.floor(len/8))};
+}
+// 그림 전체가 아니라 왼쪽 몇 열만 캔버스로 옮겨 읽음 → 큰 그림도 픽셀 배열이 작게 유지됨
+function readColumns(bmp, cols){
+  cols = Math.min(bmp.width, cols);
+  const c = document.createElement('canvas'); c.width = cols; c.height = bmp.height;
+  const ctx = c.getContext('2d', {willReadFrequently:true});
+  ctx.drawImage(bmp, 0, 0, cols, bmp.height, 0, 0, cols, bmp.height);
+  const d = ctx.getImageData(0, 0, cols, bmp.height).data;
+  c.width = c.height = 0;
+  return {d, cols};
+}
+async function readStealth(source){
+  let bmp;
+  try{ bmp = await createImageBitmap(source, {premultiplyAlpha:'none', colorSpaceConversion:'none'}); }
+  catch(e){ return null; }
+  try{
+    const w = bmp.width, h = bmp.height, total = w*h;
+    if(total < 400) return null;
+    let R = readColumns(bmp, Math.ceil(STEALTH_HEAD_BITS / h));
+    let r = parseStealth(R.d, R.cols, h, total);
+    if(r.status === 'need'){ R = readColumns(bmp, r.cols); r = parseStealth(R.d, R.cols, h, total); }
+    if(r.status !== 'ok') return null;
+    let data = r.data;
+    if(r.magic === 'stealth_pngcomp') data = await decompress(data,'gzip');
+    const text = new TextDecoder().decode(data);
+    try{ return JSON.parse(text); }catch(e){ return {parameters:text}; }
+  }catch(e){ return null; }
+  finally{ bmp.close?.(); }
 }
 
-/* ================= 메타데이터 지우기 ================= */
-async function cleanImage(item){
-  const P = await loadPixels(item.file);
-  const d = P.img.data;
-  // 불투명 픽셀은 알파를 255로, 반투명 픽셀은 마지막 비트를 0으로 → 숨김 정보 제거
+/* ================= 메타데이터 지우기 =================
+   알파 LSB 처리 규칙:
+   - 알파 254·255(불투명, NAI가 정보를 숨기는 자리) → 전부 255로 통일
+   - 그 밖의 반투명 픽셀 → LSB를 0으로
+   불투명 픽셀의 LSB는 1로 남지만 모든 픽셀이 똑같이 1이라 정보가 되지 않음.
+   (읽으면 0xFF만 이어져 "stealth_" 시그니처가 나올 수 없음)
+   텍스트 청크는 캔버스로 새로 인코딩하면서 사라짐. 저장 전에 두 가지 모두 다시 검사함. */
+function cleanAlpha(d){
   for(let k=3; k<d.length; k+=4) d[k] = d[k] >= 254 ? 255 : (d[k] & 0xFE);
-  P.ctx.putImageData(P.img, 0, 0);
-  // 캔버스에서 새로 만든 PNG에는 텍스트 청크가 들어가지 않음
-  return await new Promise(res => P.c.toBlob(res, 'image/png'));
+}
+async function cleanImage(item){
+  let blob = null;
+  // 1) NAI 형식 PNG: 직접 풀고 다시 묶기 (픽셀 무손실, 캔버스 크기 한도 없음)
+  try{
+    const img = await decodePngRaw(await item.file.arrayBuffer());
+    if(img){
+      if(img.color === 6) cleanAlpha(img.pixels);
+      blob = await encodePngRaw(img);
+    }
+  }catch(e){ blob = null; }
+  // 2) 그 밖의 형식: 캔버스로 다시 그리기
+  if(!blob) blob = await cleanViaCanvas(item.file);
+  // 자체 검증: 텍스트 청크와 알파 숨김 정보가 정말 없는지 다시 읽어봄
+  const text = await readPngText(await blob.arrayBuffer());
+  const stealth = await readStealth(blob);
+  if(text || stealth) throw new Error('verify-failed');
+  return blob;
+}
+async function cleanViaCanvas(file){
+  const bmp = await createImageBitmap(file, {premultiplyAlpha:'none', colorSpaceConversion:'none'});
+  const w = bmp.width, h = bmp.height;
+  const c = document.createElement('canvas');
+  try{
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', {willReadFrequently:true});
+    ctx.drawImage(bmp, 0, 0);
+    const img = ctx.getImageData(0, 0, w, h);
+    cleanAlpha(img.data);
+    ctx.putImageData(img, 0, 0);
+  }catch(e){ throw new Error('too-big'); }
+  finally{ bmp.close?.(); }
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  c.width = c.height = 0;
+  if(!blob) throw new Error('too-big');
+  return blob;
+}
+
+/* ================= PNG 직접 디코딩·인코딩 (무손실 지우기용) =================
+   캔버스는 색에 알파를 곱해서 저장하기 때문에 반투명 픽셀의 RGB가 ±1 틀어질 수 있음.
+   NAI가 쓰는 8비트 RGBA/RGB 비월주사 없는 PNG는 직접 풀고 다시 묶어서 픽셀을 그대로 보존함.
+   그 밖의 형식만 캔버스 방식으로 처리함. */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c & 1 ? 0xEDB88320 ^ (c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(bytes){ let c = 0xFFFFFFFF; for(let i=0;i<bytes.length;i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c>>>8); return (c ^ 0xFFFFFFFF)>>>0; }
+async function compress(u8){
+  const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+// 색에 영향을 주는 청크만 남기고 나머지(텍스트·EXIF·시간 등)는 버림
+const KEEP_CHUNKS = new Set(['gAMA','cHRM','sRGB','iCCP','pHYs']);
+
+async function decodePngRaw(buf){
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  if(u8.length < 33 || latin1(u8.subarray(1,4)) !== 'PNG') return null;
+  let p = 8, ihdr = null; const idat = [], keep = [];
+  while(p + 12 <= u8.length){
+    const len = dv.getUint32(p); if(p + 12 + len > u8.length) return null;
+    const type = latin1(u8.subarray(p+4,p+8)), data = u8.subarray(p+8,p+8+len);
+    if(type === 'IHDR') ihdr = {w:dv.getUint32(p+8), h:dv.getUint32(p+12), depth:data[8], color:data[9], interlace:data[12]};
+    else if(type === 'IDAT') idat.push(data);
+    else if(KEEP_CHUNKS.has(type)) keep.push(u8.slice(p, p+12+len));
+    else if(type === 'IEND') break;
+    p += 12 + len;
+  }
+  if(!ihdr || ihdr.depth !== 8 || ihdr.interlace !== 0 || (ihdr.color !== 6 && ihdr.color !== 2)) return null;
+  const bpp = ihdr.color === 6 ? 4 : 3, stride = ihdr.w * bpp;
+  const total = idat.reduce((s,d) => s + d.length, 0), z = new Uint8Array(total);
+  let o = 0; for(const d of idat){ z.set(d, o); o += d.length; }
+  const f = await decompress(z, 'deflate');
+  if(f.length < (stride+1) * ihdr.h) return null;
+  const out = new Uint8Array(stride * ihdr.h);
+  for(let y=0; y<ihdr.h; y++){
+    const ft = f[y*(stride+1)], src = y*(stride+1)+1, dst = y*stride, prev = dst - stride;
+    for(let x=0; x<stride; x++){
+      const raw = f[src+x];
+      const a = x >= bpp ? out[dst+x-bpp] : 0, b = y ? out[prev+x] : 0, c = (y && x >= bpp) ? out[prev+x-bpp] : 0;
+      let v;
+      switch(ft){
+        case 0: v = raw; break;
+        case 1: v = raw + a; break;
+        case 2: v = raw + b; break;
+        case 3: v = raw + ((a + b) >> 1); break;
+        case 4: { const pp = a + b - c, pa = Math.abs(pp-a), pb = Math.abs(pp-b), pc = Math.abs(pp-c);
+                  v = raw + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c); break; }
+        default: return null;
+      }
+      out[dst+x] = v & 255;
+    }
+  }
+  return {...ihdr, bpp, stride, pixels: out, keep};
+}
+
+async function encodePngRaw(img){
+  const {w, h, bpp, stride, pixels, color} = img;
+  const f = new Uint8Array((stride+1) * h), cand = new Uint8Array(stride);
+  for(let y=0; y<h; y++){
+    const row = y*stride, prev = row - stride;
+    let best = 0, bestSum = Infinity;
+    for(let ft=0; ft<5; ft++){               // 줄마다 가장 잘 압축될 필터 고르기
+      let sum = 0;
+      for(let x=0; x<stride; x++){
+        const cur = pixels[row+x], a = x >= bpp ? pixels[row+x-bpp] : 0, b = y ? pixels[prev+x] : 0, c = (y && x >= bpp) ? pixels[prev+x-bpp] : 0;
+        let pr = 0;
+        if(ft === 1) pr = a; else if(ft === 2) pr = b; else if(ft === 3) pr = (a + b) >> 1;
+        else if(ft === 4){ const pp = a + b - c, pa = Math.abs(pp-a), pb = Math.abs(pp-b), pc = Math.abs(pp-c); pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+        const v = (cur - pr) & 255; cand[x] = v; sum += v < 128 ? v : 256 - v;
+        if(sum >= bestSum) break;
+      }
+      if(sum < bestSum){ bestSum = sum; best = ft; }
+    }
+    // 고른 필터로 한 번 더 계산해서 기록
+    f[y*(stride+1)] = best;
+    for(let x=0; x<stride; x++){
+      const cur = pixels[row+x], a = x >= bpp ? pixels[row+x-bpp] : 0, b = y ? pixels[prev+x] : 0, c = (y && x >= bpp) ? pixels[prev+x-bpp] : 0;
+      let pr = 0;
+      if(best === 1) pr = a; else if(best === 2) pr = b; else if(best === 3) pr = (a + b) >> 1;
+      else if(best === 4){ const pp = a + b - c, pa = Math.abs(pp-a), pb = Math.abs(pp-b), pc = Math.abs(pp-c); pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      f[y*(stride+1)+1+x] = (cur - pr) & 255;
+    }
+  }
+  const chunk = (type, data) => {
+    const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for(let i=0;i<4;i++) out[4+i] = type.charCodeAt(i);
+    out.set(data, 8);
+    dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const ih = new Uint8Array(13), idv = new DataView(ih.buffer);
+  idv.setUint32(0, w); idv.setUint32(4, h); ih[8] = 8; ih[9] = color; ih[10] = 0; ih[11] = 0; ih[12] = 0;
+  const parts = [new Uint8Array([137,80,78,71,13,10,26,10]), chunk('IHDR', ih), ...img.keep, chunk('IDAT', await compress(f)), chunk('IEND', new Uint8Array(0))];
+  return new Blob(parts, {type:'image/png'});
 }
 
 /* ================= 해석 ================= */
@@ -423,7 +628,7 @@ function parseTags(str){
   for(let i=0; i<str.length; i++){
     const ch = str[i];
     if(buf.trim() === ''){
-      const m = str.slice(i, i+14).match(/^-?\d+(?:\.\d+)?::/);
+      const m = str.slice(i, i+16).match(/^-?(?:\d+(?:\.\d*)?|\.\d+)::/);
       if(m){ num = parseFloat(m[0]); i += m[0].length - 1; continue; }
     }
     if(ch === ':' && str[i+1] === ':'){ flush(); num = null; i++; continue; }
@@ -457,14 +662,20 @@ async function readFile(file){
     img.onerror = () => res(null);
     img.src = url;
   });
-  let meta = null, source = '';
+  let meta = null, source = '', note = '';
   try{ meta = await readPngText(await file.arrayBuffer()); if(meta) source = 'PNG 텍스트'; }catch(e){}
   const useful = m => m && (m.Comment || m.parameters || m.Description);
-  if(!useful(meta)){
+  const pixels = dims ? dims.w * dims.h : 0;
+  if(pixels > BIG_PIXELS){
+    note = `아주 큰 그림(${dims.w}×${dims.h})이라 메모리를 아끼려고 알파 채널 검사를 건너뛰었어요. 메타 지우기는 되지만 오래 걸리고, 휴대폰에서는 실패할 수 있어요.`;
+  }else if(!useful(meta)){
     try{ const s = await readStealth(file); if(s){ meta = {...(meta||{}), ...s}; source = '알파 채널'; } }catch(e){}
   }
+  if(!note && pixels > MAX_CANVAS){
+    note = `큰 그림(${dims.w}×${dims.h})이라 처리에 시간이 걸릴 수 있어요. 휴대폰에서 느리면 PC 크롬이나 엣지를 권장해요.`;
+  }
   const info = interpret(useful(meta) ? meta : null, dims);
-  return {id, file, fileName:file.name, thumb: dims ? url : null, meta: meta || {}, info, source,
+  return {id, file, fileName:file.name, thumb: dims ? url : null, meta: meta || {}, info, source, note,
           found: !!(info.prompt || info.seed !== ''), picked:false};
 }
 
@@ -501,18 +712,30 @@ function chip(t, cls = '', extra = ''){
   if(Math.abs(t.weight - 1) > 0.001) w = `<span class="w ${t.weight < 1 ? 'down' : ''}">${fmtW(t.weight)}</span>`;
   return `<button type="button" class="chip ${cls}" data-raw="${esc(t.raw)}" title="${esc(t.raw)}">${esc(t.text)}${w}${extra}</button>`;
 }
-function chipTools(copyKey){
-  return `<div class="btns">
-    <button class="mini" data-act="view">원문</button>
-    <button class="mini" data-act="copysel">고른 태그 복사</button>
-    <button class="mini" data-act="copy" data-key="${copyKey}">전체 복사</button></div>`;
+const TAG_COLLAPSE = 30;   // 이보다 많으면 처음엔 3줄만
+// 조용한 태그 목록 + 접기 + 선택 액션바
+function tagArea(tagHtmlList){
+  const n = tagHtmlList.length, many = n > TAG_COLLAPSE;
+  return `<div class="tagwrap ${many ? 'collapsed' : ''}"><div class="chipset quiet">${tagHtmlList.join('')}</div></div>
+    ${many ? `<button type="button" class="more" data-act="more" data-n="${n}">태그 ${n}개 모두 보기</button>` : ''}
+    <div class="selbar" hidden><span class="selcount"></span>
+      <button class="mini primary" data-act="copysel">선택한 태그 복사</button>
+      <button class="mini quiet-btn" data-act="clearsel">해제</button></div>`;
 }
 function tagBlock(title, text, key, cls = ''){
   if(!text) return '';
+  const tags = parseTags(text);
   return `<div class="block ${cls}">
-    <div class="block-head"><b>${title}</b>${chipTools(key)}</div>
-    <div class="chipset">${parseTags(text).map(t => chip(t)).join('')}</div>
+    <div class="block-head"><b>${title}<span class="n">${tags.length}개</span></b>
+      <div class="btns"><button class="mini quiet-btn" data-act="view">원문</button><button class="mini quiet-btn" data-act="copy" data-key="${key}">복사</button></div></div>
+    ${tagArea(tags.map(t => chip(t)))}
     <div class="prompt" hidden>${esc(text)}</div></div>`;
+}
+function updateSel(scope){
+  const bar = scope && scope.querySelector(':scope > .selbar'); if(!bar) return;
+  const n = scope.querySelectorAll('.chip.on').length;
+  bar.hidden = n === 0 || scope.querySelector(':scope > .tagwrap')?.hidden;
+  bar.querySelector('.selcount').textContent = `${n}개 선택됨`;
 }
 
 /* ================= 항목 렌더 ================= */
@@ -550,6 +773,7 @@ function renderEntry(item){
           <label class="pick"><input type="checkbox" data-act="pick"> 고르기</label>
         </div>
         <p class="model">${[i.model || i.tool, item.source ? `${item.source}에서 읽음` : ''].filter(Boolean).map(esc).join(' / ') || '&nbsp;'}</p>
+        ${item.note ? `<p class="note">${esc(item.note)}</p>` : ''}
         ${body}
       </div>
     </div>
@@ -607,29 +831,43 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function addFiles(files){
   const arr = [...files].filter(f => f.type.startsWith('image/') || /\.(png|webp)$/i.test(f.name));
   if(!arr.length) return;
-  toast(`${arr.length}장 읽는 중…`);
+  const frag = document.createDocumentFragment();
   let ok = 0;
-  for(const f of arr){
-    const item = await readFile(f);
-    if(item.found) ok++;
-    items.push(item);
-    $('#list').appendChild(renderEntry(item));
-    refresh();
+  for(let n = 0; n < arr.length; n++){
+    if(arr.length > 1) toast(`${n+1}/${arr.length}장 읽는 중…`);
+    else toast('읽는 중…');
+    try{
+      const item = await readFile(arr[n]);
+      if(item.found) ok++;
+      items.push(item);
+      frag.appendChild(renderEntry(item));
+    }catch(e){ console.warn('읽기 실패', arr[n].name, e); }
   }
+  $('#list').appendChild(frag);
+  refresh();
   toast(ok === arr.length ? `${arr.length}장 뜯었어요` : `${arr.length}장 중 ${ok}장에서 정보를 찾았어요`);
 }
 
 async function cleanAndSave(list){
   if(!list.length) return;
+  let done = 0; const failed = [];
   if(list.length > 1) toast(`${list.length}장 지우는 중… 브라우저가 여러 파일 받기를 물어보면 허용해 주세요`);
   for(const item of list){
     try{
       const blob = await cleanImage(item);
       downloadBlob(`${baseName(item.fileName)}_clean.png`, blob);
-    }catch(e){ toast(`${item.fileName}은 지우지 못했어요`); }
+      done++;
+    }catch(e){
+      failed.push(item.fileName);
+      toast(e.message === 'verify-failed'
+        ? `${item.fileName}: 지운 뒤 검사에서 정보가 남아 있어 저장하지 않았어요`
+        : `${item.fileName}: 그림이 너무 커서 이 브라우저에서 지울 수 없어요`);
+      await sleep(1200);
+    }
     await sleep(350);
   }
-  toast(list.length === 1 ? '메타데이터를 지운 PNG를 저장했어요' : `${list.length}장을 지워서 저장했어요`);
+  if(!failed.length) toast(list.length === 1 ? '메타데이터를 지우고 검사까지 마친 PNG를 저장했어요' : `${done}장을 지우고 검사까지 마쳐서 저장했어요`);
+  else toast(`${done}장 저장, ${failed.length}장 실패`);
 }
 
 /* ================= 두 장 비교 ================= */
@@ -708,12 +946,11 @@ function openCommon(){
   const th = commonMode === 'all' ? N : commonMode === 'half' ? Math.ceil(N/2) : 2;
   const section = (title, pool, cls) => {
     const kept = pool.filter(e => e.count >= th).sort((x,y) => y.count - x.count || x.order - y.order);
-    const html = kept.map(e => chip(e.tag, '', e.count < N ? ` <span class="cnt">${e.count}/${N}</span>` : '')).join('');
+    const list = kept.map(e => chip(e.tag, '', e.count < N ? `<span class="cnt">${e.count}/${N}</span>` : ''));
     return `<div class="psec ${cls}">
-      <div class="block-head"><b>${title} (${kept.length})</b><div class="btns">
-        <button class="mini" data-act="copysel">고른 태그 복사</button>
-        <button class="mini" data-act="copychips">전부 복사</button></div></div>
-      ${html ? `<div class="chipset">${html}</div>` : '<p class="none">조건에 맞는 태그가 없어요</p>'}</div>`;
+      <div class="block-head"><b>${title}<span class="n">${kept.length}개</span></b><div class="btns">
+        <button class="mini quiet-btn" data-act="copychips">전부 복사</button></div></div>
+      ${list.length ? tagArea(list) : '<p class="none">조건에 맞는 태그가 없어요</p>'}</div>`;
   };
   const pos = commonPool(list, x => [x.info.prompt, ...x.info.characters.map(c => c.prompt)]);
   const neg = commonPool(list, x => [x.info.negative]);
@@ -725,7 +962,7 @@ function openCommon(){
         <option value="two" ${commonMode==='two'?'selected':''}>2장 이상에 있는 것</option>
       </select>
       <button class="ghost" data-act="closepanel">닫기</button></div>
-    ${section('프롬프트 (캐릭터 포함)', pos, '')}
+    ${section('프롬프트, 캐릭터 포함', pos, '')}
     ${section('네거티브', neg, 'block neg')}
   `, 'common');
 }
@@ -879,14 +1116,22 @@ window.addEventListener('paste', e => {
 // 칩 · 블록 공통 (항목과 패널 모두)
 document.addEventListener('click', e => {
   const ch = e.target.closest('.chip');
-  if(ch){ ch.classList.toggle('on'); return; }
+  if(ch){ ch.classList.toggle('on'); updateSel(ch.closest('.block, .psec')); return; }
   const btn = e.target.closest('button[data-act]'); if(!btn) return;
   const act = btn.dataset.act;
   const scope = btn.closest('.block, .psec');
   if(act === 'view'){
-    const cs = scope.querySelector('.chipset'), pr = scope.querySelector('.prompt');
-    const showRaw = pr.hidden; pr.hidden = !showRaw; cs.hidden = showRaw;
+    const tw = scope.querySelector(':scope > .tagwrap'), pr = scope.querySelector(':scope > .prompt'), more = scope.querySelector(':scope > .more');
+    const showRaw = pr.hidden; pr.hidden = !showRaw; tw.hidden = showRaw; if(more) more.hidden = showRaw;
     btn.textContent = showRaw ? '태그' : '원문';
+    updateSel(scope);
+  }else if(act === 'more'){
+    const tw = scope.querySelector(':scope > .tagwrap');
+    const open = tw.classList.toggle('collapsed') === false;
+    btn.textContent = open ? '접기' : `태그 ${btn.dataset.n}개 모두 보기`;
+  }else if(act === 'clearsel'){
+    scope.querySelectorAll('.chip.on').forEach(c => c.classList.remove('on'));
+    updateSel(scope);
   }else if(act === 'copysel'){
     const sel = [...scope.querySelectorAll('.chip.on')].map(c => c.dataset.raw);
     if(!sel.length){ toast('먼저 태그를 눌러서 골라주세요'); return; }
