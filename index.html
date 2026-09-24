@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>뮨타로그 — NAI 메타데이터 뜯기</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏷️</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{
+  --bg1:#E9E5F0; --bg2:#D6CFE2;
+  --surface:#FBFAFD; --ink:#26222E; --muted:#6C657C; --line:#CEC6DB;
+  --accent:#5E4F80; --accent-soft:#ECE7F4; --strip:#2E2939; --strip-ink:#EDE8F6;
+  --neg:#8A4460; --neg-soft:#F6E9EF; --plus:#2F6B5A; --plus-soft:#E3F1EC; --danger:#9A3F5A;
+  --radius-l:22px; --radius-s:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg1:#1E1B25; --bg2:#2A2533; --surface:#2B2735; --ink:#EDE9F4; --muted:#A79FB8;
+    --line:#443D52; --accent:#BBA8E6; --accent-soft:#3A3349; --strip:#15131B; --strip-ink:#E6E0F2;
+    --neg:#E7A2BC; --neg-soft:#3A2A33; --plus:#8FD3BC; --plus-soft:#233630; --danger:#E596AE;
+  }
+}
+*{box-sizing:border-box}
+html{height:100%}
+body{
+  margin:0; min-height:100%;
+  font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+  color:var(--ink);
+  background:linear-gradient(160deg,var(--bg1),var(--bg2)) fixed;
+  padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);
+  line-height:1.55; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:920px; margin:0 auto; padding:40px 20px 80px}
+header h1{font-size:clamp(28px,5vw,38px); font-weight:800; letter-spacing:-.03em; margin:0}
+header p{margin:6px 0 0; color:var(--muted); font-size:15px}
+
+.drop{
+  display:block; margin-top:26px; border:2px dashed var(--line); border-radius:var(--radius-l);
+  background:color-mix(in srgb,var(--surface) 70%,transparent);
+  padding:38px 20px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s;
+}
+.drop:hover,.drop.over{border-color:var(--accent); background:var(--surface)}
+.drop:focus-visible{outline:3px solid var(--accent); outline-offset:3px}
+.drop strong{display:block; font-size:18px; font-weight:700}
+.drop span{color:var(--muted); font-size:14px}
+.drop input{display:none}
+.privacy{margin-top:10px; font-size:13px; color:var(--muted); text-align:center}
+
+.toolbar{
+  position:sticky; top:env(safe-area-inset-top,0px); z-index:5;
+  margin-top:28px; padding:10px; border-radius:16px;
+  background:color-mix(in srgb,var(--surface) 90%,transparent); backdrop-filter:blur(10px);
+  border:1px solid var(--line);
+}
+.toolbar[hidden]{display:none}
+.tb-row{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.tb-row + .tb-row{margin-top:8px; padding-top:8px; border-top:1px solid var(--line)}
+.tb-row .count{font-weight:700; padding:0 6px; margin-right:auto}
+.tb-hint{font-size:12px; color:var(--muted); padding:0 6px; margin-right:auto}
+select,button,input[type=text]{
+  font:inherit; font-size:14px; border-radius:var(--radius-s); border:1px solid var(--line);
+  background:var(--surface); color:var(--ink); padding:8px 12px;
+}
+select,button{cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.primary{background:var(--accent); color:var(--surface); border-color:var(--accent); font-weight:600}
+button.ghost{border-color:transparent; background:transparent; color:var(--muted)}
+button.ghost:hover{color:var(--danger)}
+button.mini{padding:3px 10px; font-size:12.5px}
+
+.list{margin-top:18px; display:flex; flex-direction:column; gap:18px}
+.entry{background:var(--surface); border-radius:var(--radius-l); overflow:hidden; border:1px solid var(--line); transition:border-color .15s, box-shadow .15s}
+.entry.picked{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent)}
+.entry-top{display:grid; grid-template-columns:170px 1fr; gap:20px; padding:18px}
+.thumb{width:170px; border-radius:14px; background:var(--accent-soft); overflow:hidden; align-self:start}
+.thumb img{width:100%; display:block}
+.name-row{display:flex; align-items:flex-start; gap:10px}
+.fname{font-weight:700; font-size:16px; word-break:break-all; margin:0; flex:1}
+.pick{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; flex-shrink:0; padding-top:2px}
+.pick input{accent-color:var(--accent); width:17px; height:17px}
+.model{color:var(--muted); font-size:14px; margin:2px 0 14px}
+.none{color:var(--muted); font-size:14px}
+
+.block{margin-bottom:12px}
+.block-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap}
+.block-head b{font-size:13px; font-weight:700}
+.block-head .pos{font-weight:500; color:var(--muted); margin-left:6px}
+.btns{display:flex; gap:6px; flex-wrap:wrap}
+.prompt{
+  white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px;
+  background:var(--accent-soft); border-radius:12px; padding:10px 12px;
+  max-height:200px; overflow-y:auto;
+}
+.block.neg > .block-head b{color:var(--neg)}
+.block.neg .prompt{background:var(--neg-soft)}
+.char{border-left:3px solid var(--accent); padding-left:10px; margin-left:2px}
+.char.neg{border-left-color:var(--neg)}
+
+/* 태그 칩 */
+.chipset{display:flex; flex-wrap:wrap; gap:5px; max-height:220px; overflow-y:auto; padding:2px}
+.chip{
+  display:inline-flex; align-items:baseline; gap:5px;
+  font-size:13px; padding:3px 10px; border-radius:999px;
+  background:var(--accent-soft); border:1px solid transparent; color:var(--ink);
+  line-height:1.45; text-align:left;
+}
+.chip:hover{border-color:var(--accent)}
+.chip .w{font-size:11px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums}
+.chip .w.down{color:var(--muted)}
+.block.neg .chip{background:var(--neg-soft)}
+.chip.minus{background:var(--neg-soft); color:var(--neg)}
+.chip.plus{background:var(--plus-soft); color:var(--plus)}
+.chip.changed{border:1px dashed var(--accent)}
+.chip .cnt{font-size:11px; color:var(--muted)}
+.chip.on,.block.neg .chip.on{background:var(--accent); color:var(--surface)}
+.chip.on .w,.chip.on .cnt{color:var(--surface)}
+
+dl{display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px 16px; margin:14px 0 0}
+dt{font-size:12px; color:var(--muted)}
+dd{margin:0; font-size:14px; font-weight:600; overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+
+/* 필름 띠 */
+.strip{
+  background:var(--strip); color:var(--strip-ink);
+  display:flex; align-items:center; gap:14px; padding:16px 18px;
+  font-size:15px; font-weight:600;
+  background-image:
+    radial-gradient(circle at 8px 5px, var(--surface) 2.2px, transparent 2.6px),
+    radial-gradient(circle at 8px calc(100% - 5px), var(--surface) 2.2px, transparent 2.6px);
+  background-size:18px 100%; background-repeat:repeat-x;
+}
+.strip .line{flex:1; overflow-x:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
+.strip button{background:transparent; color:var(--strip-ink); border-color:color-mix(in srgb,var(--strip-ink) 35%,transparent); flex-shrink:0}
+.strip button:hover{border-color:var(--strip-ink)}
+
+.entry-actions{display:flex; flex-wrap:wrap; gap:8px; padding:12px 18px; border-top:1px solid var(--line)}
+.entry-actions .spacer{flex:1}
+details.raw{border-top:1px solid var(--line)}
+details.raw summary{padding:12px 18px; cursor:pointer; font-size:14px; color:var(--muted)}
+.raw-table{max-height:340px; overflow:auto; padding:0 18px 16px}
+.raw-table table{width:100%; border-collapse:collapse; font-size:13px}
+.raw-table td{padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; white-space:pre-wrap}
+.raw-table td:first-child{color:var(--muted); width:32%}
+
+/* 비교 · 공통 태그 패널 */
+.panel{margin-top:18px; background:var(--surface); border:1px solid var(--accent); border-radius:var(--radius-l); padding:18px}
+.panel[hidden]{display:none}
+.panel-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px}
+.panel-head h2{font-size:18px; margin:0; margin-right:auto}
+.vs{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px}
+.vs div{display:flex; gap:10px; align-items:center; background:var(--accent-soft); border-radius:12px; padding:8px; min-width:0}
+.vs img{width:48px; height:48px; object-fit:cover; border-radius:8px; flex-shrink:0}
+.vs span{font-size:13px; font-weight:600; overflow-wrap:anywhere}
+.vs em{font-style:normal; font-weight:800; color:var(--accent); margin-right:4px}
+.psec{padding:12px 0; border-top:1px solid var(--line)}
+.psec:first-of-type{border-top:0}
+.group-label{font-size:12px; color:var(--muted); margin:8px 0 4px}
+.legend{display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--muted)}
+.legend i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px}
+table.cmp{width:100%; border-collapse:collapse; font-size:14px}
+table.cmp th,table.cmp td{padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; font-variant-numeric:tabular-nums}
+table.cmp th{font-weight:500; color:var(--muted); width:26%}
+table.cmp tr.diff td{color:var(--accent); font-weight:700}
+
+/* 설정 카드 대화상자 */
+dialog{border:0; border-radius:var(--radius-l); padding:0; max-width:min(980px,94vw); width:100%; background:var(--surface); color:var(--ink)}
+dialog::backdrop{background:rgba(20,16,28,.55)}
+.dlg{padding:18px}
+.dlg canvas{width:100%; height:auto; border-radius:14px; display:block; background:var(--accent-soft)}
+.dlg-opts{display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:14px 0}
+.dlg-opts label{display:inline-flex; align-items:center; gap:6px; font-size:14px; cursor:pointer}
+.dlg-opts input[type=checkbox]{accent-color:var(--accent); width:16px; height:16px}
+.dlg-opts input[type=text]{padding:6px 10px; width:180px}
+.dlg-actions{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
+
+.empty{margin-top:34px; text-align:center; color:var(--muted); font-size:14px}
+.toast{
+  position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom,0px)); z-index:50;
+  transform:translate(-50%,20px); opacity:0; pointer-events:none;
+  background:var(--strip); color:var(--strip-ink); padding:10px 18px; border-radius:999px; font-size:14px;
+  transition:opacity .2s, transform .2s;
+}
+.toast.show{opacity:1; transform:translate(-50%,0)}
+
+@media (max-width:600px){
+  .toolbar{position:static}
+  .entry-top{grid-template-columns:1fr}
+  .thumb{width:100%; max-height:320px}
+  .thumb img{max-height:320px; object-fit:contain}
+  .strip{flex-direction:column; align-items:stretch}
+  .vs{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>뮨타로그</h1>
+    <p>NAI로 뽑은 그림에서 프롬프트와 생성 설정을 뜯어요. 태그만 골라 복사하고, 두 장을 비교하고, 공유용 카드를 만들고, 올리기 전에 메타데이터를 지울 수 있어요.</p>
+  </header>
+
+  <label class="drop" id="drop" tabindex="0">
+    <strong>그림을 끌어다 놓거나 눌러서 고르기</strong>
+    <span>NAI 원본 PNG 권장, 여러 장 한 번에 · Ctrl+V 붙여넣기도 돼요</span>
+    <input type="file" id="file" accept="image/png,image/webp,image/*" multiple>
+  </label>
+  <p class="privacy" id="privacy">그림은 서버로 올라가지 않고 이 브라우저 안에서만 읽어요.</p>
+
+  <div class="toolbar" id="toolbar" hidden>
+    <div class="tb-row">
+      <span class="count" id="count">0장</span>
+      <button id="pickAll">전부 고르기</button>
+      <button id="compareBtn">두 장 비교</button>
+      <button id="commonBtn">공통 태그</button>
+      <button id="cleanBtn">메타 지워 저장</button>
+    </div>
+    <div class="tb-row">
+      <span class="tb-hint">고른 그림이 있으면 고른 것만, 없으면 전부에 적용돼요</span>
+      <select id="copyFormat" aria-label="전체 복사 형식">
+        <option value="prompt">프롬프트만</option>
+        <option value="full">전체 텍스트</option>
+        <option value="json">JSON</option>
+      </select>
+      <button class="primary" id="copyAll">전체 복사</button>
+      <button id="exportCsv">CSV 저장</button>
+      <button id="exportJson">JSON 저장</button>
+      <button class="ghost" id="clearAll">모두 지우기</button>
+    </div>
+  </div>
+
+  <section class="panel" id="panel" hidden></section>
+  <div class="list" id="list"></div>
+  <p class="empty" id="empty">아직 넣은 그림이 없어요.</p>
+</div>
+
+<dialog id="cardDlg">
+  <div class="dlg">
+    <canvas id="cardCanvas" width="1200" height="675"></canvas>
+    <div class="dlg-opts">
+      <label><input type="checkbox" id="optPrompt"> 프롬프트 넣기</label>
+      <label><input type="checkbox" id="optChars"> 캐릭터 프롬프트 넣기</label>
+      <label><input type="checkbox" id="optSeed" checked> 시드 넣기</label>
+      <label><input type="checkbox" id="optDark"> 어두운 카드</label>
+      <input type="text" id="optSign" placeholder="서명 (예: @아이디)" maxlength="40" aria-label="서명">
+    </div>
+    <div class="dlg-actions">
+      <button class="ghost" id="cardClose">닫기</button>
+      <button id="cardCopy">이미지 복사</button>
+      <button class="primary" id="cardSave">이미지 저장</button>
+    </div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const items = [];
+let uid = 0;
+const pad = n => String(n).padStart(2,'0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ================= 바이트 유틸 ================= */
+const latin1 = u8 => { let s=''; for(const b of u8) s += String.fromCharCode(b); return s; };
+function decodeText(u8){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(u8); }catch(e){ return latin1(u8); }
+}
+async function decompress(u8, format){
+  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream(format));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/* ================= PNG 텍스트 청크 ================= */
+async function readPngText(buf){
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  if(u8.length < 8 || u8[0]!==0x89 || u8[1]!==0x50 || u8[2]!==0x4E || u8[3]!==0x47) return null;
+  const out = {}; let p = 8;
+  while(p + 8 <= u8.length){
+    const len = dv.getUint32(p);
+    const type = latin1(u8.subarray(p+4, p+8));
+    const data = u8.subarray(p+8, p+8+len);
+    try{
+      if(type === 'tEXt'){
+        const z = data.indexOf(0);
+        out[latin1(data.subarray(0,z))] = decodeText(data.subarray(z+1));
+      }else if(type === 'zTXt'){
+        const z = data.indexOf(0);
+        out[latin1(data.subarray(0,z))] = decodeText(await decompress(data.subarray(z+2),'deflate'));
+      }else if(type === 'iTXt'){
+        const z = data.indexOf(0);
+        const key = latin1(data.subarray(0,z)), flag = data[z+1];
+        let q = data.indexOf(0, z+3) + 1;
+        q = data.indexOf(0, q) + 1;
+        let t = data.subarray(q);
+        if(flag) t = await decompress(t,'deflate');
+        out[key] = new TextDecoder().decode(t);
+      }else if(type === 'IEND') break;
+    }catch(e){}
+    p += 12 + len;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/* ================= 알파 채널 숨김 정보 ================= */
+async function loadPixels(file){
+  const bmp = await createImageBitmap(file, {premultiplyAlpha:'none', colorSpaceConversion:'none'});
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext('2d', {willReadFrequently:true});
+  ctx.drawImage(bmp, 0, 0);
+  return {c, ctx, img: ctx.getImageData(0,0,c.width,c.height)};
+}
+async function readStealth(file){
+  let P; try{ P = await loadPixels(file); }catch(e){ return null; }
+  const w = P.c.width, h = P.c.height, px = P.img.data, total = w*h;
+  if(total < 400) return null;
+  let i = 0;
+  const bit = () => { const x = Math.floor(i/h), y = i % h; i++; return px[(y*w + x)*4 + 3] & 1; };
+  const bytes = n => { const b = new Uint8Array(n); for(let k=0;k<n;k++){ let v=0; for(let j=0;j<8;j++) v = (v<<1)|bit(); b[k]=v; } return b; };
+  const magic = latin1(bytes(15));
+  if(magic !== 'stealth_pngcomp' && magic !== 'stealth_pnginfo') return null;
+  let len = 0; for(let j=0;j<32;j++) len = len*2 + bit();
+  if(len <= 0 || i + len > total) return null;
+  let data = bytes(Math.floor(len/8));
+  if(magic === 'stealth_pngcomp') data = await decompress(data,'gzip');
+  const text = new TextDecoder().decode(data);
+  try{ return JSON.parse(text); }catch(e){ return {parameters:text}; }
+}
+
+/* ================= 메타데이터 지우기 ================= */
+async function cleanImage(item){
+  const P = await loadPixels(item.file);
+  const d = P.img.data;
+  // 불투명 픽셀은 알파를 255로, 반투명 픽셀은 마지막 비트를 0으로 → 숨김 정보 제거
+  for(let k=3; k<d.length; k+=4) d[k] = d[k] >= 254 ? 255 : (d[k] & 0xFE);
+  P.ctx.putImageData(P.img, 0, 0);
+  // 캔버스에서 새로 만든 PNG에는 텍스트 청크가 들어가지 않음
+  return await new Promise(res => P.c.toBlob(res, 'image/png'));
+}
+
+/* ================= 해석 ================= */
+const SAMPLERS = {
+  k_euler:'Euler', k_euler_ancestral:'Euler Ancestral', k_dpmpp_2s_ancestral:'DPM++ 2S Ancestral',
+  k_dpmpp_2m:'DPM++ 2M', k_dpmpp_2m_sde:'DPM++ 2M SDE', k_dpmpp_sde:'DPM++ SDE', ddim:'DDIM', ddim_v3:'DDIM'
+};
+function gridPos(c){
+  if(!c || c.x == null) return '';
+  const col = 'ABCDE'[Math.min(4, Math.max(0, Math.round((c.x-0.1)/0.2)))];
+  const row = Math.min(5, Math.max(1, Math.round((c.y-0.1)/0.2) + 1));
+  return col + row;
+}
+const shortModel = s => (s||'').replace(/\s+[0-9A-F]{8}$/i,'').replace(/^NovelAI Diffusion\s*/i,'NAI ').trim();
+
+function parseA1111(txt){
+  const lines = txt.split('\n');
+  const setIdx = lines.findIndex(l => /^Steps:/.test(l));
+  const settingsLine = setIdx >= 0 ? lines[setIdx] : '';
+  const body = (setIdx >= 0 ? lines.slice(0,setIdx) : lines).join('\n');
+  const [prompt, negative=''] = body.split(/\n?Negative prompt:\s*/);
+  const kv = {};
+  settingsLine.split(/,\s*(?=[A-Za-z ]+:)/).forEach(p => { const m = p.match(/^([^:]+):\s*(.*)$/); if(m) kv[m[1].trim()] = m[2].trim(); });
+  return {prompt:prompt.trim(), negative:negative.trim(), kv};
+}
+
+function interpret(meta, dims){
+  const info = {
+    tool:'', model:'', prompt:'', characters:[], negative:'',
+    size: dims ? `${dims.w}×${dims.h}` : '', steps:'', cfg:'', rescale:'', sampler:'', schedule:'', seed:'', extra:''
+  };
+  if(!meta) return info;
+  let c = meta.Comment;
+  if(typeof c === 'string'){ try{ c = JSON.parse(c); }catch(e){ c = null; } }
+
+  if(c && (c.v4_prompt || c.prompt !== undefined || /novelai/i.test(meta.Software||meta.Source||''))){
+    info.tool = 'NovelAI';
+    info.model = meta.Source || '';
+    const v4 = c.v4_prompt?.caption, v4n = c.v4_negative_prompt?.caption;
+    info.prompt = v4?.base_caption ?? c.prompt ?? meta.Description ?? '';
+    info.negative = v4n?.base_caption ?? c.uc ?? '';
+    const useCoords = !!c.v4_prompt?.use_coords;
+    info.characters = (v4?.char_captions || []).map((ch, idx) => ({
+      prompt: ch.char_caption || '',
+      negative: v4n?.char_captions?.[idx]?.char_caption || '',
+      position: useCoords ? gridPos(ch.centers?.[0]) : ''
+    }));
+    if(c.width && c.height) info.size = `${c.width}×${c.height}`;
+    info.steps = c.steps ?? '';
+    info.cfg = c.scale ?? '';
+    info.rescale = c.cfg_rescale ?? '';
+    info.sampler = SAMPLERS[c.sampler] || c.sampler || '';
+    info.schedule = c.noise_schedule || '';
+    info.seed = c.seed ?? '';
+    const ex = [];
+    if(c.sm) ex.push(c.sm_dyn ? 'SMEA+DYN' : 'SMEA');
+    const vibes = (c.reference_strength_multiple || c.reference_image_multiple || []).length;
+    if(vibes) ex.push(`바이브 ${vibes}개`);
+    info.extra = ex.join(', ');
+  }else if(meta.parameters){
+    const a = parseA1111(meta.parameters);
+    info.tool = 'Stable Diffusion';
+    info.model = a.kv['Model'] || '';
+    info.prompt = a.prompt; info.negative = a.negative;
+    info.size = a.kv['Size'] ? a.kv['Size'].replace('x','×') : info.size;
+    info.steps = a.kv['Steps'] || ''; info.cfg = a.kv['CFG scale'] || '';
+    info.sampler = a.kv['Sampler'] || ''; info.schedule = a.kv['Schedule type'] || ''; info.seed = a.kv['Seed'] || '';
+  }else if(meta.Description){
+    info.prompt = meta.Description; info.tool = meta.Software || '';
+  }
+  return info;
+}
+
+/* ================= 태그 · 가중치 파싱 =================
+   {tag} = ×1.05, [tag] = ÷1.05 (겹칠수록 곱), 1.2::tag :: = 숫자 가중치 (V4) */
+function parseTags(str){
+  const out = []; if(!str) return out;
+  let brace = 0, brack = 0, num = null, buf = '', lvl = 0, n = null;
+  const flush = () => {
+    const t = buf.trim().replace(/\s+/g,' ');
+    if(t) out.push(makeTag(t, lvl, n));
+    buf = '';
+  };
+  for(let i=0; i<str.length; i++){
+    const ch = str[i];
+    if(buf.trim() === ''){
+      const m = str.slice(i, i+14).match(/^-?\d+(?:\.\d+)?::/);
+      if(m){ num = parseFloat(m[0]); i += m[0].length - 1; continue; }
+    }
+    if(ch === ':' && str[i+1] === ':'){ flush(); num = null; i++; continue; }
+    if(ch === '{'){ brace++; continue; }
+    if(ch === '}'){ brace = Math.max(0, brace-1); continue; }
+    if(ch === '['){ brack++; continue; }
+    if(ch === ']'){ brack = Math.max(0, brack-1); continue; }
+    if(ch === ',' || ch === '\n'){ flush(); continue; }
+    if(buf.trim() === '' && ch.trim() !== ''){ lvl = brace - brack; n = num; }
+    buf += ch;
+  }
+  flush();
+  return out;
+}
+function makeTag(text, lvl, n){
+  let core = lvl > 0 ? '{'.repeat(lvl) + text + '}'.repeat(lvl)
+           : lvl < 0 ? '['.repeat(-lvl) + text + ']'.repeat(-lvl) : text;
+  const raw = n != null ? `${n}::${core} ::` : core;
+  const weight = Math.round((n ?? 1) * Math.pow(1.05, lvl) * 100) / 100;
+  return {text, raw, weight, key: text.toLowerCase().replace(/_/g,' ').replace(/\s+/g,' ').trim()};
+}
+const fmtW = w => w.toFixed(2).replace(/0$/,'');
+
+/* ================= 파일 읽기 ================= */
+async function readFile(file){
+  const id = ++uid;
+  const url = URL.createObjectURL(file);
+  const dims = await new Promise(res => {
+    const img = new Image();
+    img.onload = () => res({w:img.naturalWidth, h:img.naturalHeight});
+    img.onerror = () => res(null);
+    img.src = url;
+  });
+  let meta = null, source = '';
+  try{ meta = await readPngText(await file.arrayBuffer()); if(meta) source = 'PNG 텍스트'; }catch(e){}
+  const useful = m => m && (m.Comment || m.parameters || m.Description);
+  if(!useful(meta)){
+    try{ const s = await readStealth(file); if(s){ meta = {...(meta||{}), ...s}; source = '알파 채널'; } }catch(e){}
+  }
+  const info = interpret(useful(meta) ? meta : null, dims);
+  return {id, file, fileName:file.name, thumb: dims ? url : null, meta: meta || {}, info, source,
+          found: !!(info.prompt || info.seed !== ''), picked:false};
+}
+
+/* ================= 텍스트 만들기 ================= */
+function summaryLine(i, withSeed = true){
+  const parts = [
+    shortModel(i.model), i.size,
+    i.steps !== '' ? `${i.steps} steps` : '', i.cfg !== '' ? `CFG ${i.cfg}` : '',
+    i.rescale !== '' && Number(i.rescale) ? `리스케일 ${i.rescale}` : '',
+    i.sampler, i.schedule, withSeed && i.seed !== '' ? `seed ${i.seed}` : '', i.extra
+  ].filter(Boolean);
+  return parts.join(' | ') || '설정 정보 없음';
+}
+function promptText(item){
+  const i = item.info;
+  return [i.prompt, ...i.characters.map(ch => ch.prompt)].filter(Boolean).join('\n\n');
+}
+function fullText(item){
+  const i = item.info, out = [`[${item.fileName}]`];
+  if(i.model) out.push(`모델: ${i.model}`);
+  if(i.prompt) out.push(`프롬프트:\n${i.prompt}`);
+  i.characters.forEach((ch,n) => {
+    out.push(`캐릭터 ${n+1}${ch.position ? ` (${ch.position})` : ''}:\n${ch.prompt}` + (ch.negative ? `\n캐릭터 ${n+1} 네거티브:\n${ch.negative}` : ''));
+  });
+  if(i.negative) out.push(`네거티브:\n${i.negative}`);
+  out.push(`설정: ${summaryLine(i)}`);
+  return out.join('\n\n');
+}
+const jsonOf = item => ({fileName:item.fileName, ...item.info});
+
+/* ================= 칩 렌더 ================= */
+function chip(t, cls = '', extra = ''){
+  let w = '';
+  if(Math.abs(t.weight - 1) > 0.001) w = `<span class="w ${t.weight < 1 ? 'down' : ''}">${fmtW(t.weight)}</span>`;
+  return `<button type="button" class="chip ${cls}" data-raw="${esc(t.raw)}" title="${esc(t.raw)}">${esc(t.text)}${w}${extra}</button>`;
+}
+function chipTools(copyKey){
+  return `<div class="btns">
+    <button class="mini" data-act="view">원문</button>
+    <button class="mini" data-act="copysel">고른 태그 복사</button>
+    <button class="mini" data-act="copy" data-key="${copyKey}">전체 복사</button></div>`;
+}
+function tagBlock(title, text, key, cls = ''){
+  if(!text) return '';
+  return `<div class="block ${cls}">
+    <div class="block-head"><b>${title}</b>${chipTools(key)}</div>
+    <div class="chipset">${parseTags(text).map(t => chip(t)).join('')}</div>
+    <div class="prompt" hidden>${esc(text)}</div></div>`;
+}
+
+/* ================= 항목 렌더 ================= */
+function renderEntry(item){
+  const i = item.info;
+  const el = document.createElement('article');
+  el.className = 'entry'; el.dataset.id = item.id;
+
+  let body;
+  if(item.found){
+    const chars = i.characters.map((ch,n) =>
+      tagBlock(`캐릭터 ${n+1}${ch.position ? `<span class="pos">위치 ${ch.position}</span>` : ''}`, ch.prompt, `char${n}`, 'char') +
+      tagBlock(`캐릭터 ${n+1} 네거티브`, ch.negative, `charneg${n}`, 'char neg')
+    ).join('');
+    const settings = [
+      ['해상도',i.size],['스텝',i.steps],['CFG',i.cfg],['리스케일',i.rescale],['샘플러',i.sampler],['노이즈 스케줄',i.schedule],['시드',i.seed],['기타',i.extra]
+    ].filter(([,v]) => v !== '' && v !== undefined).map(([k,v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+    body = tagBlock('프롬프트', i.prompt, 'prompt') + chars + tagBlock('네거티브', i.negative, 'negative', 'neg') + `<dl>${settings}</dl>`;
+  }else{
+    body = `<p class="none">이 그림에서는 NAI 정보를 찾지 못했어요. 트위터나 디스코드를 거치면서 JPG로 바뀌거나 다시 압축되면 정보가 지워져요. NAI에서 바로 받은 원본 PNG를 넣어보세요.</p>`;
+  }
+
+  const rawRows = Object.entries(item.meta).map(([k,v]) => {
+    let val = typeof v === 'string' ? v : JSON.stringify(v);
+    if(k === 'Comment'){ try{ val = JSON.stringify(typeof v === 'string' ? JSON.parse(v) : v, null, 2); }catch(e){} }
+    return `<tr><td>${esc(k)}</td><td>${esc(val)}</td></tr>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="entry-top">
+      <div class="thumb">${item.thumb ? `<img src="${item.thumb}" alt="">` : ''}</div>
+      <div>
+        <div class="name-row">
+          <p class="fname">${esc(item.fileName)}</p>
+          <label class="pick"><input type="checkbox" data-act="pick"> 고르기</label>
+        </div>
+        <p class="model">${[i.model || i.tool, item.source ? `${item.source}에서 읽음` : ''].filter(Boolean).map(esc).join(' / ') || '&nbsp;'}</p>
+        ${body}
+      </div>
+    </div>
+    ${item.found ? `<div class="strip"><span class="line">${esc(summaryLine(i))}</span><button data-act="copy" data-key="settings">설정 복사</button></div>` : ''}
+    <div class="entry-actions">
+      ${item.found ? `<button data-act="copy" data-key="full">전체 텍스트 복사</button><button data-act="copy" data-key="json">JSON 복사</button><button data-act="card">설정 카드 만들기</button>` : ''}
+      <button data-act="clean">메타 지워 저장</button>
+      <span class="spacer"></span>
+      <button class="ghost" data-act="remove">빼기</button>
+    </div>
+    ${rawRows ? `<details class="raw"><summary>원본 메타데이터 보기</summary><div class="raw-table"><table>${rawRows}</table></div></details>` : ''}
+  `;
+  return el;
+}
+
+const picked = () => items.filter(x => x.picked);
+const targets = (onlyFound = true) => {
+  const base = picked().length ? picked() : items;
+  return onlyFound ? base.filter(x => x.found) : base;
+};
+function refresh(){
+  const k = picked().length;
+  $('#count').textContent = `${items.length}장` + (k ? `, ${k}장 고름` : '');
+  $('#pickAll').textContent = k && k === items.length ? '고르기 해제' : '전부 고르기';
+  $('#toolbar').hidden = items.length === 0;
+  $('#empty').hidden = items.length > 0;
+  if(items.length === 0) closePanel();
+}
+
+/* ================= 공통 동작 ================= */
+async function copy(text, msg){
+  try{ await navigator.clipboard.writeText(text); }
+  catch(e){
+    const ta = document.createElement('textarea'); ta.value = text;
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  toast(msg || '복사했어요');
+}
+let toastTimer;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+function downloadBlob(name, blob){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const download = (name, content, type) => { downloadBlob(name, new Blob([content], {type})); toast(`${name} 저장했어요`); };
+const stamp = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`; };
+const baseName = n => n.replace(/\.[^.]+$/, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function addFiles(files){
+  const arr = [...files].filter(f => f.type.startsWith('image/') || /\.(png|webp)$/i.test(f.name));
+  if(!arr.length) return;
+  toast(`${arr.length}장 읽는 중…`);
+  let ok = 0;
+  for(const f of arr){
+    const item = await readFile(f);
+    if(item.found) ok++;
+    items.push(item);
+    $('#list').appendChild(renderEntry(item));
+    refresh();
+  }
+  toast(ok === arr.length ? `${arr.length}장 뜯었어요` : `${arr.length}장 중 ${ok}장에서 정보를 찾았어요`);
+}
+
+async function cleanAndSave(list){
+  if(!list.length) return;
+  if(list.length > 1) toast(`${list.length}장 지우는 중… 브라우저가 여러 파일 받기를 물어보면 허용해 주세요`);
+  for(const item of list){
+    try{
+      const blob = await cleanImage(item);
+      downloadBlob(`${baseName(item.fileName)}_clean.png`, blob);
+    }catch(e){ toast(`${item.fileName}은 지우지 못했어요`); }
+    await sleep(350);
+  }
+  toast(list.length === 1 ? '메타데이터를 지운 PNG를 저장했어요' : `${list.length}장을 지워서 저장했어요`);
+}
+
+/* ================= 두 장 비교 ================= */
+function diffTags(sa, sb){
+  const A = parseTags(sa), B = parseTags(sb);
+  const mapB = new Map(); B.forEach(t => { if(!mapB.has(t.key)) mapB.set(t.key, t); });
+  const mapA = new Map(); A.forEach(t => { if(!mapA.has(t.key)) mapA.set(t.key, t); });
+  const both = [], onlyA = [], onlyB = [];
+  mapA.forEach((t,k) => { if(mapB.has(k)) both.push([t, mapB.get(k)]); else onlyA.push(t); });
+  mapB.forEach((t,k) => { if(!mapA.has(k)) onlyB.push(t); });
+  return {both, onlyA, onlyB};
+}
+function diffSection(title, sa, sb){
+  if(!sa && !sb) return '';
+  const d = diffTags(sa, sb);
+  const bothChips = d.both.map(([a,b]) => {
+    if(Math.abs(a.weight - b.weight) > 0.005){
+      return `<button type="button" class="chip changed" data-raw="${esc(b.raw)}" title="A: ${esc(a.raw)} / B: ${esc(b.raw)}">${esc(b.text)}<span class="w">${fmtW(a.weight)}→${fmtW(b.weight)}</span></button>`;
+    }
+    return chip(b);
+  }).join('');
+  const grp = (label, html) => html ? `<p class="group-label">${label}</p><div class="chipset">${html}</div>` : '';
+  return `<div class="psec">
+    <div class="block-head"><b>${title}</b><div class="btns"><button class="mini" data-act="copysel">고른 태그 복사</button></div></div>
+    ${grp(`둘 다 있음 (${d.both.length})`, bothChips)}
+    ${grp(`A에만 있음 (${d.onlyA.length})`, d.onlyA.map(t => chip(t,'minus')).join(''))}
+    ${grp(`B에만 있음 (${d.onlyB.length})`, d.onlyB.map(t => chip(t,'plus')).join(''))}
+    ${!d.both.length && !d.onlyA.length && !d.onlyB.length ? '<p class="none">비어 있어요</p>' : ''}
+  </div>`;
+}
+function openCompare(){
+  const list = picked().filter(x => x.found);
+  if(list.length !== 2){ toast('비교할 그림 두 장을 골라주세요'); return; }
+  const [a,b] = list, A = a.info, B = b.info;
+  const nChars = Math.max(A.characters.length, B.characters.length);
+  let secs = diffSection('프롬프트', A.prompt, B.prompt);
+  for(let k=0; k<nChars; k++){
+    secs += diffSection(`캐릭터 ${k+1}`, A.characters[k]?.prompt || '', B.characters[k]?.prompt || '');
+  }
+  secs += diffSection('네거티브', A.negative, B.negative);
+  const rows = [['모델','model'],['해상도','size'],['스텝','steps'],['CFG','cfg'],['리스케일','rescale'],['샘플러','sampler'],['노이즈 스케줄','schedule'],['시드','seed'],['기타','extra']]
+    .filter(([,k]) => A[k] !== '' || B[k] !== '')
+    .map(([l,k]) => `<tr class="${String(A[k]) !== String(B[k]) ? 'diff' : ''}"><th>${l}</th><td>${esc(A[k]) || '–'}</td><td>${esc(B[k]) || '–'}</td></tr>`).join('');
+  showPanel(`
+    <div class="panel-head"><h2>두 장 비교</h2>
+      <div class="legend"><span><i style="background:var(--neg-soft);border:1px solid var(--neg)"></i>A에만</span><span><i style="background:var(--plus-soft);border:1px solid var(--plus)"></i>B에만</span><span><i style="border:1px dashed var(--accent)"></i>가중치 바뀜</span></div>
+      <button class="ghost" data-act="closepanel">닫기</button></div>
+    <div class="vs">
+      <div>${a.thumb ? `<img src="${a.thumb}" alt="">` : ''}<span><em>A</em>${esc(a.fileName)}</span></div>
+      <div>${b.thumb ? `<img src="${b.thumb}" alt="">` : ''}<span><em>B</em>${esc(b.fileName)}</span></div>
+    </div>
+    ${secs}
+    <div class="psec"><div class="block-head"><b>설정</b></div>
+      <table class="cmp"><tr><th></th><td><b>A</b></td><td><b>B</b></td></tr>${rows}</table></div>
+  `);
+}
+
+/* ================= 공통 태그 ================= */
+let commonMode = 'all';
+function commonPool(list, getText){
+  const counts = new Map();
+  list.forEach(item => {
+    const seen = new Set();
+    getText(item).forEach(s => parseTags(s).forEach(t => {
+      if(seen.has(t.key)) return; seen.add(t.key);
+      const e = counts.get(t.key);
+      if(e) e.count++; else counts.set(t.key, {tag:t, count:1, order:counts.size});
+    }));
+  });
+  return [...counts.values()];
+}
+function openCommon(){
+  const list = targets();
+  if(list.length < 2){ toast('그림이 두 장 이상 있어야 공통 태그를 찾을 수 있어요'); return; }
+  const N = list.length;
+  const th = commonMode === 'all' ? N : commonMode === 'half' ? Math.ceil(N/2) : 2;
+  const section = (title, pool, cls) => {
+    const kept = pool.filter(e => e.count >= th).sort((x,y) => y.count - x.count || x.order - y.order);
+    const html = kept.map(e => chip(e.tag, '', e.count < N ? ` <span class="cnt">${e.count}/${N}</span>` : '')).join('');
+    return `<div class="psec ${cls}">
+      <div class="block-head"><b>${title} (${kept.length})</b><div class="btns">
+        <button class="mini" data-act="copysel">고른 태그 복사</button>
+        <button class="mini" data-act="copychips">전부 복사</button></div></div>
+      ${html ? `<div class="chipset">${html}</div>` : '<p class="none">조건에 맞는 태그가 없어요</p>'}</div>`;
+  };
+  const pos = commonPool(list, x => [x.info.prompt, ...x.info.characters.map(c => c.prompt)]);
+  const neg = commonPool(list, x => [x.info.negative]);
+  showPanel(`
+    <div class="panel-head"><h2>공통 태그, ${N}장 기준</h2>
+      <select data-act="commonmode" aria-label="기준">
+        <option value="all" ${commonMode==='all'?'selected':''}>${N}장 전부에 있는 것</option>
+        <option value="half" ${commonMode==='half'?'selected':''}>절반 이상에 있는 것</option>
+        <option value="two" ${commonMode==='two'?'selected':''}>2장 이상에 있는 것</option>
+      </select>
+      <button class="ghost" data-act="closepanel">닫기</button></div>
+    ${section('프롬프트 (캐릭터 포함)', pos, '')}
+    ${section('네거티브', neg, 'block neg')}
+  `, 'common');
+}
+
+function showPanel(html, kind = ''){
+  const p = $('#panel'); p.innerHTML = html; p.hidden = false; p.dataset.kind = kind;
+  p.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start'});
+}
+function closePanel(){ const p = $('#panel'); p.hidden = true; p.innerHTML = ''; p.dataset.kind = ''; }
+
+/* ================= 설정 카드 ================= */
+let cardItem = null;
+const FONT = '"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+function roundRect(x, X, Y, W, H, r){
+  x.beginPath(); x.moveTo(X+r,Y); x.arcTo(X+W,Y,X+W,Y+H,r); x.arcTo(X+W,Y+H,X,Y+H,r); x.arcTo(X,Y+H,X,Y,r); x.arcTo(X,Y,X+W,Y,r); x.closePath();
+}
+function fitFont(x, text, weight, size, min, maxW){
+  let s = size; x.font = `${weight} ${s}px ${FONT}`;
+  while(x.measureText(text).width > maxW && s > min){ s--; x.font = `${weight} ${s}px ${FONT}`; }
+  if(x.measureText(text).width > maxW){
+    let t = text; while(t.length > 1 && x.measureText(t + '…').width > maxW) t = t.slice(0,-1);
+    return t + '…';
+  }
+  return text;
+}
+function wrapLines(x, text, maxW, maxLines){
+  const lines = [];
+  for(const para of text.split('\n')){
+    let line = '';
+    for(const word of para.split(/(?<=[ ,])/)){
+      if(x.measureText(line + word).width <= maxW){ line += word; continue; }
+      if(line) lines.push(line.trimEnd());
+      line = '';
+      let w = word;
+      while(x.measureText(w).width > maxW){
+        let k = w.length; while(k > 1 && x.measureText(w.slice(0,k)).width > maxW) k--;
+        lines.push(w.slice(0,k)); w = w.slice(k);
+      }
+      line = w;
+    }
+    lines.push(line.trimEnd());
+  }
+  if(lines.length > maxLines){
+    const cut = lines.slice(0, maxLines);
+    let last = cut[maxLines-1];
+    while(last.length && x.measureText(last + '…').width > maxW) last = last.slice(0,-1);
+    cut[maxLines-1] = last + '…';
+    return cut;
+  }
+  return lines;
+}
+async function drawCard(){
+  const item = cardItem; if(!item) return;
+  const i = item.info;
+  const opt = {prompt:$('#optPrompt').checked, chars:$('#optChars').checked, seed:$('#optSeed').checked, dark:$('#optDark').checked, sign:$('#optSign').value.trim()};
+  try{ await document.fonts.load(`700 30px "Pretendard Variable"`); await document.fonts.load(`500 16px "Pretendard Variable"`); }catch(e){}
+  const c = $('#cardCanvas'), x = c.getContext('2d');
+  const W = 1200, H = 675; c.width = W; c.height = H;
+  const T = opt.dark
+    ? {bg1:'#1E1B25', bg2:'#2F2939', panel:'#2B2735', ink:'#EDE9F4', muted:'#A79FB8', accent:'#BBA8E6', soft:'#3A3349', strip:'#141219', stripInk:'#E6E0F2'}
+    : {bg1:'#EEEAF4', bg2:'#D3CBE0', panel:'#FBFAFD', ink:'#26222E', muted:'#6C657C', accent:'#5E4F80', soft:'#ECE7F4', strip:'#2E2939', stripInk:'#EDE8F6'};
+
+  const g = x.createLinearGradient(0,0,W,H); g.addColorStop(0,T.bg1); g.addColorStop(1,T.bg2);
+  x.fillStyle = g; x.fillRect(0,0,W,H);
+
+  // 그림
+  const box = {X:36, Y:36, W:540, H:548};
+  x.save(); roundRect(x, box.X, box.Y, box.W, box.H, 22); x.fillStyle = T.soft; x.fill(); x.clip();
+  if(item.thumb){
+    try{
+      const im = await loadImg(item.thumb);
+      const s = Math.min(box.W/im.width, box.H/im.height);
+      const dw = im.width*s, dh = im.height*s;
+      x.drawImage(im, box.X + (box.W-dw)/2, box.Y + (box.H-dh)/2, dw, dh);
+    }catch(e){}
+  }
+  x.restore();
+
+  // 오른쪽 정보
+  const cx = 616, cw = W - cx - 44;
+  let cy = 58;
+  x.fillStyle = T.panel; roundRect(x, cx-20, 36, cw+40, 548, 22); x.fill();
+  x.fillStyle = T.ink; x.textBaseline = 'top';
+  x.fillText(fitFont(x, shortModel(i.model) || i.tool || 'NovelAI', 800, 34, 20, cw), cx, cy);
+  cy += 56;
+
+  const pairs = [['해상도',i.size],['스텝',i.steps],['CFG',i.cfg],['리스케일', Number(i.rescale) ? i.rescale : ''],
+                 ['샘플러',i.sampler],['노이즈 스케줄',i.schedule],['시드', opt.seed ? i.seed : ''],['기타',i.extra]]
+                .filter(([,v]) => v !== '' && v !== undefined);
+  const colW = (cw - 20) / 2;
+  pairs.forEach(([k,v], n) => {
+    const px = cx + (n % 2) * (colW + 20), py = cy + Math.floor(n/2) * 58;
+    x.fillStyle = T.muted; x.font = `500 14px ${FONT}`; x.fillText(k, px, py);
+    x.fillStyle = T.ink; x.fillText(fitFont(x, String(v), 700, 22, 13, colW), px, py + 20);
+  });
+  cy += Math.ceil(pairs.length/2) * 58 + 10;
+
+  if(opt.prompt || opt.chars){
+    const parts = [];
+    if(opt.prompt && i.prompt) parts.push(i.prompt);
+    if(opt.chars) i.characters.forEach((ch,n) => ch.prompt && parts.push(`캐릭터 ${n+1}: ${ch.prompt}`));
+    if(parts.length){
+      x.strokeStyle = T.soft; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx+cw, cy); x.stroke();
+      cy += 16;
+      x.fillStyle = T.accent; x.font = `700 14px ${FONT}`;
+      x.fillText(opt.prompt ? '프롬프트' : '캐릭터 프롬프트', cx, cy); cy += 24;
+      x.fillStyle = T.ink; x.font = `500 15px ${FONT}`;
+      const maxLines = Math.max(1, Math.floor((560 - cy) / 22));
+      wrapLines(x, parts.join('\n'), cw, maxLines).forEach(l => { x.fillText(l, cx, cy); cy += 22; });
+    }
+  }
+
+  // 아래 필름 띠
+  const sy = 606, sh = H - sy;
+  x.fillStyle = T.strip; x.fillRect(0, sy, W, sh);
+  x.fillStyle = opt.dark ? T.bg2 : T.bg2;
+  for(let hx = 10; hx < W; hx += 24){
+    roundRect(x, hx, sy + 6, 11, 7, 2); x.fill();
+    roundRect(x, hx, H - 13, 11, 7, 2); x.fill();
+  }
+  x.fillStyle = T.stripInk; x.textBaseline = 'middle';
+  x.font = `800 18px ${FONT}`; x.fillText('뮨타로그', 36, sy + sh/2);
+  if(opt.sign){
+    x.font = `600 16px ${FONT}`; x.textAlign = 'right'; x.fillText(opt.sign, W - 36, sy + sh/2); x.textAlign = 'left';
+  }
+  x.textBaseline = 'alphabetic';
+}
+function openCard(item){
+  cardItem = item;
+  $('#cardDlg').showModal();
+  drawCard();
+}
+const cardBlob = () => new Promise(res => $('#cardCanvas').toBlob(res, 'image/png'));
+
+/* ================= 이벤트 ================= */
+$('#file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+const drop = $('#drop');
+drop.addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); $('#file').click(); }});
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { if(!drop.contains(e.target)){ e.preventDefault(); addFiles(e.dataTransfer.files); }});
+window.addEventListener('paste', e => {
+  if(e.target.closest && e.target.closest('input,textarea')) return;
+  const files = [...(e.clipboardData?.files || [])];
+  if(files.length) addFiles(files);
+});
+
+// 칩 · 블록 공통 (항목과 패널 모두)
+document.addEventListener('click', e => {
+  const ch = e.target.closest('.chip');
+  if(ch){ ch.classList.toggle('on'); return; }
+  const btn = e.target.closest('button[data-act]'); if(!btn) return;
+  const act = btn.dataset.act;
+  const scope = btn.closest('.block, .psec');
+  if(act === 'view'){
+    const cs = scope.querySelector('.chipset'), pr = scope.querySelector('.prompt');
+    const showRaw = pr.hidden; pr.hidden = !showRaw; cs.hidden = showRaw;
+    btn.textContent = showRaw ? '태그' : '원문';
+  }else if(act === 'copysel'){
+    const sel = [...scope.querySelectorAll('.chip.on')].map(c => c.dataset.raw);
+    if(!sel.length){ toast('먼저 태그를 눌러서 골라주세요'); return; }
+    copy(sel.join(', '), `태그 ${sel.length}개를 복사했어요`);
+  }else if(act === 'copychips'){
+    const all = [...scope.querySelectorAll('.chip')].map(c => c.dataset.raw);
+    if(all.length) copy(all.join(', '), `태그 ${all.length}개를 복사했어요`);
+  }else if(act === 'closepanel'){
+    closePanel();
+  }
+});
+
+$('#panel').addEventListener('change', e => {
+  if(e.target.dataset.act === 'commonmode'){ commonMode = e.target.value; openCommon(); }
+});
+
+const COPY_MSG = {prompt:'프롬프트를', negative:'네거티브를', settings:'설정을', full:'전체 텍스트를', json:'JSON을'};
+$('#list').addEventListener('change', e => {
+  if(e.target.dataset.act !== 'pick') return;
+  const entry = e.target.closest('.entry');
+  const item = items.find(x => x.id === +entry.dataset.id);
+  item.picked = e.target.checked; entry.classList.toggle('picked', item.picked);
+  refresh();
+});
+$('#list').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]'); if(!btn) return;
+  const act = btn.dataset.act;
+  if(!['copy','remove','card','clean'].includes(act)) return;
+  const entry = btn.closest('.entry'); const id = +entry.dataset.id;
+  const idx = items.findIndex(x => x.id === id); const item = items[idx]; const i = item.info;
+  if(act === 'remove'){
+    if(item.thumb) URL.revokeObjectURL(item.thumb);
+    items.splice(idx,1); entry.remove(); refresh(); return;
+  }
+  if(act === 'card'){ openCard(item); return; }
+  if(act === 'clean'){ cleanAndSave([item]); return; }
+  const key = btn.dataset.key;
+  let text, msg;
+  if(key.startsWith('charneg')){ const n = +key.slice(7); text = i.characters[n].negative; msg = `캐릭터 ${n+1} 네거티브를 복사했어요`; }
+  else if(key.startsWith('char')){ const n = +key.slice(4); text = i.characters[n].prompt; msg = `캐릭터 ${n+1} 프롬프트를 복사했어요`; }
+  else{
+    text = key === 'prompt' ? i.prompt : key === 'negative' ? i.negative : key === 'settings' ? summaryLine(i)
+         : key === 'full' ? fullText(item) : JSON.stringify(jsonOf(item), null, 2);
+    msg = `${COPY_MSG[key]} 복사했어요`;
+  }
+  copy(text, msg);
+});
+
+$('#pickAll').addEventListener('click', () => {
+  const all = picked().length !== items.length;
+  items.forEach(x => x.picked = all);
+  document.querySelectorAll('.entry').forEach(el => {
+    el.classList.toggle('picked', all); el.querySelector('input[data-act="pick"]').checked = all;
+  });
+  refresh();
+});
+$('#compareBtn').addEventListener('click', openCompare);
+$('#commonBtn').addEventListener('click', openCommon);
+$('#cleanBtn').addEventListener('click', () => cleanAndSave(targets(false)));
+
+$('#copyAll').addEventListener('click', () => {
+  const list = targets(); if(!list.length){ toast('복사할 정보가 없어요'); return; }
+  const fmt = $('#copyFormat').value;
+  let text;
+  if(fmt === 'json') text = JSON.stringify(list.map(jsonOf), null, 2);
+  else if(fmt === 'full') text = list.map(fullText).join('\n\n────────\n\n');
+  else text = list.map(x => `[${x.fileName}]\n${promptText(x)}`).join('\n\n');
+  copy(text, `${list.length}장을 복사했어요`);
+});
+$('#exportJson').addEventListener('click', () => {
+  const list = targets(); if(!list.length){ toast('저장할 정보가 없어요'); return; }
+  download(`muntalog-${stamp()}.json`, JSON.stringify(list.map(jsonOf), null, 2), 'application/json');
+});
+$('#exportCsv').addEventListener('click', () => {
+  const list = targets(); if(!list.length){ toast('저장할 정보가 없어요'); return; }
+  const cols = [
+    ['파일명', x => x.fileName], ['모델', x => x.info.model], ['프롬프트', x => x.info.prompt],
+    ['캐릭터 프롬프트', x => x.info.characters.map((c,n) => `[${n+1}${c.position?' '+c.position:''}] ${c.prompt}`).join('\n')],
+    ['캐릭터 네거티브', x => x.info.characters.map((c,n) => c.negative ? `[${n+1}] ${c.negative}` : '').filter(Boolean).join('\n')],
+    ['네거티브', x => x.info.negative], ['해상도', x => x.info.size], ['스텝', x => x.info.steps],
+    ['CFG', x => x.info.cfg], ['리스케일', x => x.info.rescale], ['샘플러', x => x.info.sampler],
+    ['노이즈 스케줄', x => x.info.schedule], ['시드', x => x.info.seed], ['기타', x => x.info.extra]
+  ];
+  const cell = v => `"${String(v ?? '').replace(/"/g,'""')}"`;
+  const rows = [cols.map(c => cell(c[0])).join(','), ...list.map(x => cols.map(c => cell(c[1](x))).join(','))];
+  download(`muntalog-${stamp()}.csv`, '\uFEFF' + rows.join('\r\n'), 'text/csv;charset=utf-8');
+});
+$('#clearAll').addEventListener('click', () => {
+  if(!confirm('넣은 그림을 모두 지울까요?')) return;
+  items.forEach(x => x.thumb && URL.revokeObjectURL(x.thumb));
+  items.length = 0; $('#list').innerHTML = ''; refresh();
+});
+
+['optPrompt','optChars','optSeed','optDark'].forEach(id => $('#'+id).addEventListener('change', drawCard));
+$('#optSign').addEventListener('input', drawCard);
+$('#cardClose').addEventListener('click', () => $('#cardDlg').close());
+$('#cardDlg').addEventListener('click', e => { if(e.target === $('#cardDlg')) $('#cardDlg').close(); });
+$('#cardSave').addEventListener('click', async () => {
+  downloadBlob(`${baseName(cardItem.fileName)}_card.png`, await cardBlob());
+  toast('설정 카드를 저장했어요');
+});
+$('#cardCopy').addEventListener('click', async () => {
+  try{
+    await navigator.clipboard.write([new ClipboardItem({'image/png': cardBlob()})]);
+    toast('설정 카드를 복사했어요');
+  }catch(e){ toast('이 브라우저에서는 이미지 복사가 안 돼요. 저장을 눌러주세요'); }
+});
+
+if(typeof DecompressionStream === 'undefined'){
+  $('#privacy').textContent = '이 브라우저는 압축된 정보를 풀 수 없어요. 크롬, 엣지, 사파리 최신 버전에서 열어주세요.';
+}
+refresh();
+</script>
+</body>
+</html>
