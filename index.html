@@ -68,6 +68,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 button.primary{background:var(--accent); color:var(--surface); border-color:var(--accent); font-weight:600}
 button.ghost{border-color:transparent; background:transparent; color:var(--muted)}
 button.ghost:hover{color:var(--danger)}
+button:disabled{opacity:.45; cursor:default; border-color:transparent}
+button.ghost:disabled:hover{color:var(--muted)}
+.namebox{display:flex; align-items:center; gap:8px; flex:1 1 280px; min-width:0; font-size:13px; color:var(--muted)}
+.namebox > span{flex-shrink:0; padding-left:6px}
+.namebox input{flex:1; min-width:0}
+.name-preview{font-size:12px; color:var(--muted); padding:0 6px; overflow-wrap:anywhere}
+.entry-actions .namebox{flex:1 1 100%}
+.entry-actions .namebox > span{padding-left:0}
 button.mini{padding:3px 10px; font-size:12.5px}
 
 .list{margin-top:18px; display:flex; flex-direction:column; gap:18px}
@@ -214,6 +222,8 @@ table.cmp tr.diff td{color:var(--accent); font-weight:700}
 .toast.show{opacity:1; transform:translate(-50%,0)}
 
 @media (max-width:600px){
+  input[type=text]{font-size:16px}   /* 아이폰에서 입력할 때 화면이 확대되는 것 방지 */
+  .tb-row .namebox{flex-basis:100%}
   .toolbar{position:static}
   .entry-top{grid-template-columns:1fr}
   .thumb{width:100%; max-height:320px}
@@ -245,6 +255,12 @@ table.cmp tr.diff td{color:var(--accent); font-weight:700}
       <button id="compareBtn">두 장 비교</button>
       <button id="commonBtn">공통 태그</button>
       <button id="cleanBtn">메타 지워 저장</button>
+      <button class="ghost" id="removePicked" disabled>고른 그림 지우기</button>
+    </div>
+    <div class="tb-row">
+      <label class="namebox"><span>저장할 이름</span>
+        <input type="text" id="saveName" maxlength="120" autocomplete="off" spellcheck="false" placeholder="비우면 원래 이름_clean"></label>
+      <span class="name-preview" id="namePreview"></span>
     </div>
     <div class="tb-row">
       <span class="tb-hint">고른 그림이 있으면 고른 것만, 없으면 전부에 적용돼요</span>
@@ -648,7 +664,7 @@ async function readFile(file){
   }
   const info = interpret(useful(meta) ? meta : null, dims);
   return {id, file, fileName:file.name, thumb: dims ? url : null, meta: meta || {}, info, source, note,
-          found: !!(info.prompt || info.seed !== ''), picked:false};
+          found: !!(info.prompt || info.seed !== ''), picked:false, saveName:''};
 }
 
 /* ================= 텍스트 만들기 ================= */
@@ -754,7 +770,9 @@ function renderEntry(item){
       ${item.found ? `<button data-act="copy" data-key="full">전체 텍스트 복사</button><button data-act="copy" data-key="json">JSON 복사</button>` : ''}
       <button data-act="clean">메타 지워 저장</button>
       <span class="spacer"></span>
-      <button class="ghost" data-act="remove">빼기</button>
+      <button class="ghost" data-act="remove">지우기</button>
+      <label class="namebox"><span>이 그림 이름</span>
+        <input type="text" data-act="savename" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(item.saveName)}"></label>
     </div>
     ${rawRows ? `<details class="raw"><summary>원본 메타데이터 보기</summary><div class="raw-table"><table>${rawRows}</table></div></details>` : ''}
   `;
@@ -772,7 +790,52 @@ function refresh(){
   $('#pickAll').textContent = k && k === items.length ? '고르기 해제' : '전부 고르기';
   $('#toolbar').hidden = items.length === 0;
   $('#empty').hidden = items.length > 0;
+  $('#removePicked').disabled = k === 0;
+  $('#removePicked').textContent = k ? `고른 ${k}장 지우기` : '고른 그림 지우기';
   if(items.length === 0) closePanel();
+  refreshNames();
+}
+// 목록에서만 빼고 원본 파일은 건드리지 않음
+function removeItems(list){
+  const ids = new Set(list.map(x => x.id));
+  list.forEach(x => x.thumb && URL.revokeObjectURL(x.thumb));
+  for(let n = items.length - 1; n >= 0; n--) if(ids.has(items[n].id)) items.splice(n, 1);
+  document.querySelectorAll('.entry').forEach(el => { if(ids.has(+el.dataset.id)) el.remove(); });
+  closePanel();                       // 지운 그림이 비교 · 공통 태그에 남지 않게
+  refresh();
+}
+
+/* ================= 저장할 이름 =================
+   우선순위: 그림마다 적은 이름 → 위쪽 공통 이름(여러 장이면 _01, _02…) → 원래 이름_clean
+   같은 이름이 겹치면 뒤에 _2, _3을 붙임 */
+function safeName(s){
+  return String(s || '').replace(/\.(png|webp|jpe?g|csv|json)$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/^\.+|[. ]+$/g, '');
+}
+const commonName = () => safeName($('#saveName').value.trim());
+function saveNames(list){
+  const common = commonName(), used = new Set();
+  const auto = list.filter(x => !safeName(x.saveName.trim())).length;
+  const width = Math.max(2, String(auto).length);
+  let n = 0;
+  return list.map(item => {
+    let name = safeName(item.saveName.trim());
+    if(!name) name = common ? (auto > 1 ? `${common}_${String(++n).padStart(width,'0')}` : common)
+                            : `${baseName(item.fileName)}_clean`;
+    let out = name, d = 2;
+    while(used.has(out.toLowerCase())) out = `${name}_${d++}`;
+    used.add(out.toLowerCase());
+    return out;
+  });
+}
+function refreshNames(){
+  const list = targets(false), names = saveNames(list);
+  $('#namePreview').textContent = !names.length ? ''
+    : names.length === 1 ? `${names[0]}.png` : `${names[0]}.png 부터 ${names.length}장`;
+  document.querySelectorAll('.entry').forEach(el => {
+    const item = items.find(x => x.id === +el.dataset.id);
+    if(item) el.querySelector('input[data-act="savename"]').placeholder = commonName() || `${baseName(item.fileName)}_clean`;
+  });
 }
 
 /* ================= 공통 동작 ================= */
@@ -822,12 +885,12 @@ async function addFiles(files){
 
 async function cleanAndSave(list){
   if(!list.length) return;
-  let done = 0; const failed = [];
+  let done = 0; const failed = [], names = saveNames(list);   // 저장 도중 이름이 바뀌지 않게 먼저 정해둠
   if(list.length > 1) toast(`${list.length}장 지우는 중… 브라우저가 여러 파일 받기를 물어보면 허용해 주세요`);
-  for(const item of list){
+  for(const [n, item] of list.entries()){
     try{
       const blob = await cleanImage(item);
-      downloadBlob(`${baseName(item.fileName)}_clean.png`, blob);
+      downloadBlob(`${names[n]}.png`, blob);
       done++;
     }catch(e){
       failed.push(item.fileName);
@@ -1003,15 +1066,26 @@ $('#list').addEventListener('change', e => {
   item.picked = e.target.checked; entry.classList.toggle('picked', item.picked);
   refresh();
 });
+$('#list').addEventListener('input', e => {
+  if(e.target.dataset.act !== 'savename') return;
+  items.find(x => x.id === +e.target.closest('.entry').dataset.id).saveName = e.target.value;
+  refreshNames();
+});
+$('#saveName').addEventListener('input', refreshNames);
+$('#removePicked').addEventListener('click', () => {
+  const list = picked(); if(!list.length) return;
+  if(!confirm(`고른 그림 ${list.length}장을 목록에서 지울까요? 원본 파일은 그대로 남아요.`)) return;
+  removeItems(list);
+  toast(`${list.length}장을 지웠어요`);
+});
 $('#list').addEventListener('click', e => {
   const btn = e.target.closest('button[data-act]'); if(!btn) return;
   const act = btn.dataset.act;
   if(!['copy','remove','clean'].includes(act)) return;
   const entry = btn.closest('.entry'); const id = +entry.dataset.id;
-  const idx = items.findIndex(x => x.id === id); const item = items[idx]; const i = item.info;
+  const item = items.find(x => x.id === id); const i = item.info;
   if(act === 'remove'){
-    if(item.thumb) URL.revokeObjectURL(item.thumb);
-    items.splice(idx,1); entry.remove(); refresh(); return;
+    removeItems([item]); return;
   }
   if(act === 'clean'){ cleanAndSave([item]); return; }
   const key = btn.dataset.key;
@@ -1049,7 +1123,7 @@ $('#copyAll').addEventListener('click', () => {
 });
 $('#exportJson').addEventListener('click', () => {
   const list = targets(); if(!list.length){ toast('저장할 정보가 없어요'); return; }
-  download(`muntalog-${stamp()}.json`, JSON.stringify(list.map(jsonOf), null, 2), 'application/json');
+  download(`${commonName() || `muntalog-${stamp()}`}.json`, JSON.stringify(list.map(jsonOf), null, 2), 'application/json');
 });
 $('#exportCsv').addEventListener('click', () => {
   const list = targets(); if(!list.length){ toast('저장할 정보가 없어요'); return; }
@@ -1063,7 +1137,7 @@ $('#exportCsv').addEventListener('click', () => {
   ];
   const cell = v => `"${String(v ?? '').replace(/"/g,'""')}"`;
   const rows = [cols.map(c => cell(c[0])).join(','), ...list.map(x => cols.map(c => cell(c[1](x))).join(','))];
-  download(`muntalog-${stamp()}.csv`, '\uFEFF' + rows.join('\r\n'), 'text/csv;charset=utf-8');
+  download(`${commonName() || `muntalog-${stamp()}`}.csv`, '\uFEFF' + rows.join('\r\n'), 'text/csv;charset=utf-8');
 });
 $('#clearAll').addEventListener('click', () => {
   if(!confirm('넣은 그림을 모두 지울까요?')) return;
