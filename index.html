@@ -74,8 +74,13 @@ button.ghost:disabled:hover{color:var(--muted)}
 .namebox > span{flex-shrink:0; padding-left:6px}
 .namebox input{flex:1; min-width:0}
 .name-preview{font-size:12px; color:var(--muted); padding:0 6px; overflow-wrap:anywhere}
-.entry-actions .namebox{flex:1 1 100%}
-.entry-actions .namebox > span{padding-left:0}
+.title-edit{display:flex; align-items:center; flex:1 1 240px; min-width:0; border:1px solid var(--line); border-radius:var(--radius-s); padding-right:10px; cursor:text}
+.title-edit:hover,.title-edit:focus-within{border-color:var(--accent)}
+.title-edit input[type=text]{flex:1; min-width:0; border:0; background:transparent; padding:6px 4px 6px 10px; font-size:16px; font-weight:700; text-overflow:ellipsis}
+.title-edit input::placeholder{color:var(--ink); opacity:1}
+.title-edit input:focus-visible{outline:none}
+.title-edit:focus-within{outline:2px solid var(--accent); outline-offset:1px}
+.title-edit span{color:var(--muted); font-size:14px}
 button.mini{padding:3px 10px; font-size:12.5px}
 
 .list{margin-top:18px; display:flex; flex-direction:column; gap:18px}
@@ -84,11 +89,10 @@ button.mini{padding:3px 10px; font-size:12.5px}
 .entry-top{display:grid; grid-template-columns:170px 1fr; gap:20px; padding:18px}
 .thumb{width:170px; border-radius:14px; background:var(--accent-soft); overflow:hidden; align-self:start}
 .thumb img{width:100%; display:block}
-.name-row{display:flex; align-items:flex-start; gap:10px}
-.fname{font-weight:700; font-size:16px; word-break:break-all; margin:0; flex:1}
-.pick{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; flex-shrink:0; padding-top:2px}
+.name-row{display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px}
+.pick{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; flex-shrink:0}
 .pick input{accent-color:var(--accent); width:17px; height:17px}
-.model{color:var(--muted); font-size:14px; margin:2px 0 14px}
+.model{color:var(--muted); font-size:14px; margin:6px 0 14px; overflow-wrap:anywhere}
 .none{color:var(--muted); font-size:14px}
 .note{font-size:13px; color:var(--neg); background:var(--neg-soft); border-radius:10px; padding:8px 12px; margin:-6px 0 12px}
 
@@ -258,7 +262,7 @@ table.cmp tr.diff td{color:var(--accent); font-weight:700}
       <button class="ghost" id="removePicked" disabled>고른 그림 지우기</button>
     </div>
     <div class="tb-row">
-      <label class="namebox"><span>저장할 이름</span>
+      <label class="namebox"><span>한꺼번에 이름 짓기</span>
         <input type="text" id="saveName" maxlength="120" autocomplete="off" spellcheck="false" placeholder="비우면 원래 이름_clean"></label>
       <span class="name-preview" id="namePreview"></span>
     </div>
@@ -757,10 +761,12 @@ function renderEntry(item){
       <div class="thumb">${item.thumb ? `<img src="${item.thumb}" alt="">` : ''}</div>
       <div>
         <div class="name-row">
-          <p class="fname">${esc(item.fileName)}</p>
+          <label class="title-edit" title="눌러서 저장할 이름 바꾸기">
+            <input type="text" data-act="savename" aria-label="저장할 이름" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(item.saveName)}"><span>.png</span></label>
+          <button data-act="clean">메타 지워 저장</button>
           <label class="pick"><input type="checkbox" data-act="pick"> 고르기</label>
         </div>
-        <p class="model">${[i.model || i.tool, item.source ? `${item.source}에서 읽음` : ''].filter(Boolean).map(esc).join(' / ') || '&nbsp;'}</p>
+        <p class="model">${[`원본 ${item.fileName}`, i.model || i.tool, item.source ? `${item.source}에서 읽음` : ''].filter(Boolean).map(esc).join(' / ') || '&nbsp;'}</p>
         ${item.note ? `<p class="note">${esc(item.note)}</p>` : ''}
         ${body}
       </div>
@@ -768,11 +774,8 @@ function renderEntry(item){
     ${item.found ? `<div class="strip"><span class="line">${esc(summaryLine(i))}</span><button data-act="copy" data-key="settings">설정 복사</button></div>` : ''}
     <div class="entry-actions">
       ${item.found ? `<button data-act="copy" data-key="full">전체 텍스트 복사</button><button data-act="copy" data-key="json">JSON 복사</button>` : ''}
-      <button data-act="clean">메타 지워 저장</button>
       <span class="spacer"></span>
       <button class="ghost" data-act="remove">지우기</button>
-      <label class="namebox"><span>이 그림 이름</span>
-        <input type="text" data-act="savename" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(item.saveName)}"></label>
     </div>
     ${rawRows ? `<details class="raw"><summary>원본 메타데이터 보기</summary><div class="raw-table"><table>${rawRows}</table></div></details>` : ''}
   `;
@@ -806,7 +809,8 @@ function removeItems(list){
 }
 
 /* ================= 저장할 이름 =================
-   우선순위: 그림마다 적은 이름 → 위쪽 공통 이름(여러 장이면 _01, _02…) → 원래 이름_clean
+   우선순위: 그림마다 적은 이름 → 위쪽 공통 이름(여러 장이면 목록 순서대로 _01, _02…) → 원래 이름_clean
+   이름은 늘 목록 전체 기준으로 정함 → 카드에 보이는 이름 그대로 저장됨
    같은 이름이 겹치면 뒤에 _2, _3을 붙임 */
 function safeName(s){
   return String(s || '').replace(/\.(png|webp|jpe?g|csv|json)$/i, '')
@@ -814,27 +818,32 @@ function safeName(s){
 }
 const commonName = () => safeName($('#saveName').value.trim());
 function saveNames(list){
+  const all = allNames();
+  return list.map(x => all.get(x.id));
+}
+function allNames(){
+  const list = items;
   const common = commonName(), used = new Set();
   const auto = list.filter(x => !safeName(x.saveName.trim())).length;
   const width = Math.max(2, String(auto).length);
   let n = 0;
-  return list.map(item => {
+  return new Map(list.map(item => {
     let name = safeName(item.saveName.trim());
     if(!name) name = common ? (auto > 1 ? `${common}_${String(++n).padStart(width,'0')}` : common)
                             : `${baseName(item.fileName)}_clean`;
     let out = name, d = 2;
     while(used.has(out.toLowerCase())) out = `${name}_${d++}`;
     used.add(out.toLowerCase());
-    return out;
-  });
+    return [item.id, out];
+  }));
 }
 function refreshNames(){
-  const list = targets(false), names = saveNames(list);
+  const list = targets(false), names = saveNames(list), all = allNames();
   $('#namePreview').textContent = !names.length ? ''
     : names.length === 1 ? `${names[0]}.png` : `${names[0]}.png 부터 ${names.length}장`;
   document.querySelectorAll('.entry').forEach(el => {
-    const item = items.find(x => x.id === +el.dataset.id);
-    if(item) el.querySelector('input[data-act="savename"]').placeholder = commonName() || `${baseName(item.fileName)}_clean`;
+    const name = all.get(+el.dataset.id);
+    if(name) el.querySelector('input[data-act="savename"]').placeholder = name;
   });
 }
 
@@ -1070,6 +1079,23 @@ $('#list').addEventListener('input', e => {
   if(e.target.dataset.act !== 'savename') return;
   items.find(x => x.id === +e.target.closest('.entry').dataset.id).saveName = e.target.value;
   refreshNames();
+});
+// 제목을 누르면 지금 이름이 채워져서 바로 고칠 수 있고, 안 고치면 자동 이름으로 돌아감
+$('#list').addEventListener('focusin', e => {
+  if(e.target.dataset.act !== 'savename') return;
+  if(!e.target.value) e.target.value = e.target.placeholder;
+  e.target.select();
+});
+$('#list').addEventListener('focusout', e => {
+  if(e.target.dataset.act !== 'savename') return;
+  const item = items.find(x => x.id === +e.target.closest('.entry').dataset.id);
+  if(item) e.target.value = safeName(item.saveName.trim()) ? allNames().get(item.id) : '';
+});
+$('#list').addEventListener('keydown', e => {
+  if(e.target.dataset.act !== 'savename' || e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const id = +e.target.closest('.entry').dataset.id;
+  e.target.blur(); cleanAndSave([items.find(x => x.id === id)]);
 });
 $('#saveName').addEventListener('input', refreshNames);
 $('#removePicked').addEventListener('click', () => {
